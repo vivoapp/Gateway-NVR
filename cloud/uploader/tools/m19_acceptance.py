@@ -20,8 +20,13 @@ for every object, and compares:
 While the recorder and uploader are still running, segments appear between the moments the checker looks
 at the files, the state file, the bucket and the index. So by default anything from the last `--grace`
 seconds (30) counts as "still in flight" and is left out of the comparisons; the number is printed, so
-nothing is hidden. For the final acceptance run stop the recorder, wait until the queue is empty, and
-use `--strict` (no grace): then any difference is a failure.
+nothing is hidden. On a live gateway a run takes about an hour (one request per uploaded object) and
+uploads go on meanwhile, so set `--grace` to more than the run time (10800 worked for about 76,000 objects).
+Segments that the recorder's retention deletes during the run are compared with the checksum the
+uploader recorded when it uploaded them. For a run on a quiet system: stop the recorder, wait until
+the queue is empty, and use `--strict` (no grace): then any difference is a failure.
+The storage client makes no retries of its own (the uploader service does them), so this tool retries
+temporary storage errors itself (connection closed, HTTP 5xx): see `retry`.
 Credentials come from the same environment variables as the uploader (S3_ACCESS_KEY ...).
 """
 from __future__ import annotations
@@ -36,6 +41,8 @@ import time
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
+
+from botocore.exceptions import ClientError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from segment_uploader.config import load_config  # noqa: E402
@@ -115,6 +122,38 @@ def iso_to_epoch(text: str) -> float:
     return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
 
 
+def retry(call, *args, attempts: int = 8, **kwargs):
+    """Call the storage and try again after a temporary error (connection closed, HTTP 5xx, timeout).
+
+    Waits 1, 2, 4 ... at most 30 s between tries (about 90 s in all). An HTTP 4xx answer cannot get
+    better by waiting and is raised at once. A run asks the storage about every uploaded object, so it
+    must not stop at one hiccup (on the real gateway one closed connection stopped a run).
+    """
+    for i in range(attempts):
+        try:
+            return call(*args, **kwargs)
+        except Exception as e:  # noqa: BLE001  botocore raises many kinds; the last try re-raises
+            if i == attempts - 1:
+                raise
+            if isinstance(e, ClientError) and e.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0) < 500:
+                raise
+        time.sleep(min(2 ** i, 30))
+
+
+def list_objects(storage, prefix: str):
+    """Every object under the prefix, one page per call, each page retried on a temporary error."""
+    token = None
+    while True:
+        args = {"Bucket": storage.bucket, "Prefix": prefix}
+        if token:
+            args["ContinuationToken"] = token
+        page = retry(storage.client.list_objects_v2, **args)
+        yield from page.get("Contents", [])
+        if not page.get("IsTruncated"):
+            return
+        token = page["NextContinuationToken"]
+
+
 def verify(cfg, manifest=None, log_events=None, deep=False, grace: float = 30.0) -> tuple[Check, dict]:
     chk, info = Check(), {}
     cut = time.time() - grace                  # anything newer than this may still be in flight
@@ -143,13 +182,17 @@ def verify(cfg, manifest=None, log_events=None, deep=False, grace: float = 30.0)
     uploaded = {k: r for k, r in rows.items() if r["state"] == "uploaded"}
     bad, gone, checked = [], 0, 0
     for key, row in uploaded.items():
-        remote = storage.head(key)
+        remote = retry(storage.head, key)
         if remote is None:
             bad.append(f"{key} (missing in storage)")
             continue
         path = local.get(key)
         if path is not None:
-            size, sha, md5 = hashes(path)
+            try:
+                size, sha, md5 = hashes(path)
+            except FileNotFoundError:          # the recorder's retention removed it while we were checking
+                gone += 1
+                size, sha, md5 = row["size"], row["sha256"], row["md5"]
         else:                                  # the recorder already removed it (M9): use what we recorded
             gone += 1
             size, sha, md5 = row["size"], row["sha256"], row["md5"]
@@ -157,7 +200,7 @@ def verify(cfg, manifest=None, log_events=None, deep=False, grace: float = 30.0)
             bad.append(f"{key} (size/ETag/SHA-256 differ)")
             continue
         if deep:
-            body = storage.client.get_object(Bucket=storage.bucket, Key=key)["Body"]
+            body = retry(storage.client.get_object, Bucket=storage.bucket, Key=key)["Body"]
             h = hashlib.sha256()
             for chunk in iter(lambda: body.read(1 << 20), b""):
                 h.update(chunk)
@@ -173,11 +216,10 @@ def verify(cfg, manifest=None, log_events=None, deep=False, grace: float = 30.0)
     # 3. exactly what was uploaded is in the bucket
     prefix = cfg.object_key("")
     listed, fresh_obj = set(), set()
-    for page in storage.client.get_paginator("list_objects_v2").paginate(Bucket=storage.bucket, Prefix=prefix):
-        for o in page.get("Contents", []):
-            listed.add(o["Key"])
-            if o["LastModified"].timestamp() > cut:
-                fresh_obj.add(o["Key"])
+    for o in list_objects(storage, prefix):
+        listed.add(o["Key"])
+        if o["LastModified"].timestamp() > cut:
+            fresh_obj.add(o["Key"])
     fresh_rows = {k for k, r in uploaded.items() if (r["uploaded_at"] or 0) > cut}
     extra = listed - set(uploaded) - fresh_obj
     absent = set(uploaded) - listed - fresh_rows
@@ -318,7 +360,7 @@ def main(argv=None) -> int:
     ap.add_argument("--log", help="uploader log file, or - for stdin")
     ap.add_argument("--deep", action="store_true", help="download every object and hash it")
     ap.add_argument("--grace", type=float, default=30.0,
-                    help="seconds: newer files and objects count as still in flight (default 30)")
+                    help="seconds: newer files and objects count as still in flight (default 30; on a live gateway use more than the run time)")
     ap.add_argument("--strict", action="store_true", help="no grace: for the final run, after the queue is empty")
     args = ap.parse_args(argv)
     cfg = load_config(args.config)
