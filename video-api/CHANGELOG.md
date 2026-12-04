@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **H.265 playback check** (cloud recording Option C): `web/h265-check/index.html` plays a generated
+  H.265 clip with the production main-stream settings (2560x1440, 15 fps, keyframe every 4 s,
+  2 Mbit/s; MP4 tagged hvc1, faststart) as a plain video and through Media Source Extensions, with an
+  H.264 1080p reference, and gives a verdict plus copyable results per device. `make_videos.sh` makes
+  the test-pattern clips (not committed). Results so far: Chrome, Safari and Firefox on macOS and
+  Chrome on Windows (Nov 30, at 2880x1620 25 fps); iPhone 13 (iOS 18.5, Safari) and Samsung Galaxy S26
+  Ultra (Android 17, Chrome and Brave) on Dec 4, all playing with hardware decoding. On Android 17 a
+  browser may need the "Nearby devices" permission before it can reach the gateway on the local network.
+- **72-hour test memory log**: `tests/soak_memlog.py` logs each container's memory once a minute with
+  program memory and file cache apart, since the test's own measure counts recently used file cache.
+
 - **M13 contract**: `docs/api-contract.md` version 1.0 (from Marlon's draft, every open item
   decided), `docs/openapi.json` generated from the code, ADR 0002 on cutting live viewers off.
 - **M14 service and Frigate adapter**: FastAPI service on port 8443; ES256 grants with key rotation;
