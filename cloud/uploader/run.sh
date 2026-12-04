@@ -7,9 +7,12 @@
 #   ./run.sh status   what has been uploaded, what is waiting, what is in the bucket
 #   ./run.sh logs     follow the uploader and recorder logs
 #   ./run.sh stop     stop everything (keeps the data)
-#   ./run.sh clean    stop and delete all data
+#   ./run.sh clean    stop and delete all data (and the throw-away MinIO login)
 #
 # Needs Docker (Docker Desktop on Windows) and a bash shell (Git Bash on Windows).
+#
+# The local MinIO needs a login. It is made here at random on the first run (nothing is committed)
+# and kept in .demo-login.env, which Git and Docker ignore. `./run.sh clean` deletes it.
 
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")" || exit 1
@@ -17,7 +20,17 @@ cd "$(dirname "${BASH_SOURCE[0]}")" || exit 1
 # Git Bash on Windows rewrites arguments that look like Unix paths; switch that off.
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 
-DC=(docker compose)
+LOGIN_FILE=".demo-login.env"
+random_hex() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+login_value() { sed -n "s/^$1=//p" "$LOGIN_FILE"; }
+if [[ ! -s "$LOGIN_FILE" ]]; then
+  printf 'MINIO_USER=demo%s\nMINIO_PASSWORD=%s\n' "$(random_hex 4)" "$(random_hex 16)" > "$LOGIN_FILE"
+  if ! [[ "$(login_value MINIO_USER)" =~ ^demo[0-9a-f]{8}$ && "$(login_value MINIO_PASSWORD)" =~ ^[0-9a-f]{32}$ ]]; then
+    rm -f "$LOGIN_FILE"; echo "Could not make the demo login (head, od or /dev/urandom is missing)." >&2; exit 1
+  fi
+fi
+
+DC=(docker compose --env-file "$LOGIN_FILE")
 
 if [[ -t 1 ]]; then B=$'\033[1m'; G=$'\033[32m'; R=$'\033[31m'; Y=$'\033[33m'; N=$'\033[0m'; else B=""; G=""; R=""; Y=""; N=""; fi
 
@@ -78,7 +91,7 @@ do_start() {
   show
   cat <<MSG
 
-  See the files:   http://localhost:9001   (user minioadmin / password minioadmin) -> bucket vivo-segments
+  See the files:   http://localhost:9001   (user $(login_value MINIO_USER) / password $(login_value MINIO_PASSWORD), throw-away login in $LOGIN_FILE) -> bucket vivo-segments
   Status:          ./run.sh status
   Logs:            ./run.sh logs
   Failure demo:    ./run.sh demo
@@ -189,6 +202,6 @@ case "${1:-start}" in
   status) do_status ;;
   logs)   need_docker; "${DC[@]}" logs -f --tail 30 uploader recorder ;;
   stop)   need_docker; "${DC[@]}" --profile test --profile tools down ;;
-  clean)  need_docker; "${DC[@]}" --profile test --profile tools down -v ;;
+  clean)  need_docker; "${DC[@]}" --profile test --profile tools down -v && rm -f "$LOGIN_FILE" ;;
   *)      echo "usage: ./run.sh [start|demo|test|status|logs|stop|clean]" >&2; exit 2 ;;
 esac

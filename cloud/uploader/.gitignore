@@ -10,3 +10,5 @@ config.toml
 logs/
 index/
 .test/
+
+.demo-login.env

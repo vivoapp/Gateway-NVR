@@ -5,7 +5,7 @@ Installed on the gateway at `/opt/vivo-cloud`. One folder per module. Secrets ar
 
 | Folder | Module | Status |
 |---|---|---|
-| `uploader/` | M19 archive upload queue + M20 interrupted upload and recovery | Code done and tested (steps 1 to 10). Waiting for the 24-hour run on real B2 |
+| `uploader/` | M19 archive upload queue + M20 interrupted upload and recovery | Code done. Tested on the real gateway with Backblaze B2 (M19 24-hour run, M20 18 of 18 tests). Waiting for acceptance |
 | `discovery/` | M4 ONVIF discovery | Not started |
 | `agent/` | M21 Edge Agent, gateway identity | Not started |
 | `hardening/` | M23 hardening | Not started |
@@ -20,6 +20,6 @@ Installed on the gateway at `/opt/vivo-cloud`. One folder per module. Secrets ar
 No passwords, keys or tokens in Git. Pin every image by version and digest. Tell the group before a reboot,
 firewall change or internet cut.
 
-## Known to fix before this is merged
-The uploader still contains the evaluation demo Docker files (`docker-compose.yml`, `run.sh`, a `minioadmin` test login).
+## Local demo files
+The uploader folder has a local demo and test setup (`docker-compose.yml`, `run.sh`, `docker/`). `run.sh` makes a throw-away MinIO login at random on its first run and keeps it in `uploader/.demo-login.env`, which Git ignores. No password is stored in the repository.
 These are local-only (the gateway setup is `uploader/deploy/`). Local deletion is gone.

@@ -1,11 +1,14 @@
-# LOCAL DEMO ONLY (contains a throw-away MinIO login). The gateway setup is in deploy/compose.yaml.
+# LOCAL DEMO ONLY. The gateway setup is in deploy/compose.yaml.
 # MinIO (S3-compatible storage) + the uploader + a fake recorder.
 #
 #   ./run.sh start      build and start everything
 #   ./run.sh demo       scripted outage / crash / recovery run (good for a screen recording)
 #   ./run.sh test       automated tests, including a run against this MinIO
 #
-# MinIO web console: http://localhost:9001   user: minioadmin   password: minioadmin
+# The MinIO login is a throw-away one. run.sh makes it at random on the first start and keeps it in
+# .demo-login.env (not in Git). `./run.sh clean` deletes it together with the data.
+# Start everything with run.sh, not with plain `docker compose`: the services need that login.
+# MinIO web console: http://localhost:9001
 name: segment-uploader
 
 services:
@@ -14,8 +17,8 @@ services:
     user: "0:0"          # the volume must be writable by MinIO
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      MINIO_ROOT_USER: "${MINIO_USER:?run ./run.sh to make the demo login}"
+      MINIO_ROOT_PASSWORD: "${MINIO_PASSWORD:?run ./run.sh to make the demo login}"
     ports:
       - "127.0.0.1:9000:9000"
       - "127.0.0.1:9001:9001"
@@ -32,14 +35,18 @@ services:
     image: segment-uploader:local
     depends_on: [minio]
     restart: "no"
+    environment:
+      S3_ACCESS_KEY: "${MINIO_USER:?run ./run.sh to make the demo login}"
+      S3_SECRET_KEY: "${MINIO_PASSWORD:?run ./run.sh to make the demo login}"
     command:
       - python
       - -c
       - |
-        import time, boto3
+        import os, time, boto3
         from botocore.config import Config
         c = boto3.client("s3", endpoint_url="http://minio:9000", region_name="us-east-1",
-                         aws_access_key_id="minioadmin", aws_secret_access_key="minioadmin",
+                         aws_access_key_id=os.environ["S3_ACCESS_KEY"],
+                         aws_secret_access_key=os.environ["S3_SECRET_KEY"],
                          config=Config(s3={"addressing_style": "path"}, retries={"max_attempts": 1},
                                        connect_timeout=3, read_timeout=10))
         for _ in range(90):
@@ -69,6 +76,8 @@ services:
         condition: service_completed_successfully
     environment:
       S3_ENDPOINT_URL: http://minio:9000
+      S3_ACCESS_KEY: "${MINIO_USER:?run ./run.sh to make the demo login}"
+      S3_SECRET_KEY: "${MINIO_PASSWORD:?run ./run.sh to make the demo login}"
     volumes:
       - recordings:/data/recordings
       - state:/data/state
@@ -91,6 +100,9 @@ services:
     profiles: [tools]
     entrypoint: ["python", "-m", "segment_uploader"]
     command: ["status", "--brief"]
+    environment:
+      S3_ACCESS_KEY: "${MINIO_USER:?run ./run.sh to make the demo login}"
+      S3_SECRET_KEY: "${MINIO_PASSWORD:?run ./run.sh to make the demo login}"
     volumes:
       - recordings:/data/recordings
       - state:/data/state
@@ -109,6 +121,8 @@ services:
     environment:
       MINIO_ENDPOINT: http://minio:9000
       MINIO_BUCKET: vivo-segments
+      MINIO_USER: "${MINIO_USER:?run ./run.sh to make the demo login}"
+      MINIO_PASSWORD: "${MINIO_PASSWORD:?run ./run.sh to make the demo login}"
     restart: "no"
 
 volumes:

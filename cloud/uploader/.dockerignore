@@ -10,3 +10,5 @@ logs/
 *.db-shm
 config.toml
 deploy/.test/
+
+.demo-login.env

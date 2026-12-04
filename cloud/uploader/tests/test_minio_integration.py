@@ -1,6 +1,8 @@
-"""Runs against a REAL MinIO (or any S3 server) when MINIO_ENDPOINT is set; skipped otherwise.
+"""Runs against a REAL MinIO (or any S3 server) when MINIO_ENDPOINT, MINIO_USER and MINIO_PASSWORD are
+set; skipped otherwise.
 
-    ./run.sh test        # starts MinIO in Docker and runs everything, including this file
+    ./run.sh test        # starts MinIO in Docker (with the throw-away login that run.sh makes) and runs
+                         # everything, including this file
 
 Why: the other tests use a stand-in server (moto) that does not check Content-MD5. These
 tests show the real thing behaves as the service assumes.
@@ -18,7 +20,11 @@ from segment_uploader.config import Config
 from segment_uploader.storage import S3Storage
 
 ENDPOINT = os.environ.get("MINIO_ENDPOINT")
-pytestmark = pytest.mark.skipif(not ENDPOINT, reason="set MINIO_ENDPOINT to test against a real MinIO")
+USER = os.environ.get("MINIO_USER")          # no default login: run.sh makes a throw-away one
+PASSWORD = os.environ.get("MINIO_PASSWORD")
+pytestmark = pytest.mark.skipif(
+    not (ENDPOINT and USER and PASSWORD),
+    reason="set MINIO_ENDPOINT, MINIO_USER and MINIO_PASSWORD to test against a real MinIO")
 
 
 @pytest.fixture
@@ -28,8 +34,8 @@ def real_cfg(tmp_path):
     cfg = Config(
         watch_dir=watch, state_db=tmp_path / "state.db", endpoint_url=ENDPOINT,
         bucket=os.environ.get("MINIO_BUCKET", "vivo-segments"),
-        access_key=os.environ.get("MINIO_USER", "minioadmin"),
-        secret_key=os.environ.get("MINIO_PASSWORD", "minioadmin"),
+        access_key=USER,
+        secret_key=PASSWORD,
         key_prefix=f"it-{uuid.uuid4().hex[:10]}",          # every test gets its own folder
         backoff_initial=1.0, backoff_max=8.0)
     yield cfg

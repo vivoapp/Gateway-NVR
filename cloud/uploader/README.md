@@ -95,7 +95,7 @@ Two sets of scripts, both only for testing:
 | Folder | Purpose |
 |---|---|
 | `deploy/test.sh` | The gateway setup on a PC: same container settings, MinIO as storage, 10 simulated cameras. Used for the M19 acceptance and the M20 recovery tests. |
-| `run.sh` | A small demo (fake recorder, MinIO, scripted outage and crash) and the automated tests. |
+| `run.sh` | A small demo (fake recorder, MinIO, scripted outage and crash) and the automated tests. It makes a throw-away MinIO login on its first run and keeps it in .demo-login.env (not in Git). |
 
 ```bash
 ./run.sh test                      # automated tests in Docker (incl. real MinIO)

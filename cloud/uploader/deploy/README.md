@@ -2,7 +2,7 @@
 
 `compose.yaml` runs the uploader (M19 + M20) on the gateway. `compose.test.yaml` and `test.sh` try the same
 setup on a PC with fake storage. The older `docker-compose.yml` and `run.sh` one folder up are the evaluation
-demo (they contain a throw-away MinIO login) and are for local testing only.
+demo (they make a throw-away MinIO login when they start) and are for local testing only.
 
 ## What the gateway setup does
 

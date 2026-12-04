@@ -2,6 +2,10 @@
 
 ## Unreleased (M19 and M20 work, built on the technical evaluation uploader)
 
+### Repository cleanup, REPO-A (4 December)
+- **No fixed MinIO login in Git.** `run.sh` now makes a random throw-away login on its first run and keeps it in `.demo-login.env` (ignored by Git and Docker). `./run.sh clean` deletes it. `docker-compose.yml`, `docker/config.docker.toml`, `config.example.toml` and `tests/test_minio_integration.py` no longer contain `minioadmin`. The real-MinIO tests are skipped when no login is given.
+- Checked on the PC: `./run.sh test` 157 passed (the 3 real-MinIO tests included) and `./run.sh demo` PASS (82 uploaded = 82 in the bucket). The uploader code and `deploy/` are not changed, so the gateway needs no rebuild.
+- `cloud/README.md`: status row updated, the "Known to fix" note replaced by a note about the demo files.
 ### Step 11: two fixes from Vivo's review of the pull request (20 November)
 - **`store.prune()`:** the rows were chosen, the lock was released, and then they were deleted without a second
   look. A row that went back to `pending` in that gap would have been deleted. The delete now checks every row
