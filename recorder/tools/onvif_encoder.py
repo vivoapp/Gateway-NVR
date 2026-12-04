@@ -20,6 +20,9 @@ usage:
   # back to what the camera sent before (the values `show` printed):
   sudo tools/onvif_encoder.py set  --cam cam01 --config 0002 --encoding H265 --profile Main \\
        --fps 25 --gov 100 --kbps 500 --vbr --yes
+  # the production main stream (Dec 4 2026, all 10 cameras): 4MP, H.265, 15 fps, 2 Mbps CBR
+  sudo tools/onvif_encoder.py set  --cam cam01 --config 0001 --encoding H265 --profile Main \\
+       --width 2560 --height 1440 --fps 15 --gov 60 --kbps 2048 --cbr --yes
 """
 from __future__ import annotations
 
@@ -78,7 +81,8 @@ def changed(c: dict, **new) -> dict:
         raise ValueError(f"profile must be one of {', '.join(PROFILES)}")
     if out["encoding"] == "H265" and out["profile"] != "Main":
         raise ValueError("these cameras offer only the Main profile for H265")
-    for key, low, high in (("fps", 1, 30), ("gov", 1, 128), ("kbps", 64, 2048)):
+    for key, low, high in (("fps", 1, 30), ("gov", 1, 128), ("kbps", 64, 2048),
+                           ("width", 320, 3840), ("height", 180, 2160)):
         if not out[key].isdigit() or not low <= int(out[key]) <= high:
             raise ValueError(f"{key} must be a whole number from {low} to {high}")
     return out
@@ -134,11 +138,15 @@ def main() -> int:
     ap.add_argument("--fps", type=int)
     ap.add_argument("--gov", type=int, help="keyframe interval in frames")
     ap.add_argument("--kbps", type=int)
+    ap.add_argument("--width", type=int, help="picture width; give it with --height (one the camera offers)")
+    ap.add_argument("--height", type=int)
     rate = ap.add_mutually_exclusive_group()
     rate.add_argument("--cbr", dest="cbr", action="store_const", const="true")
     rate.add_argument("--vbr", dest="cbr", action="store_const", const="false")
     ap.add_argument("--yes", action="store_true", help="really write it to the camera")
     a = ap.parse_args()
+    if (a.width is None) != (a.height is None):
+        ap.error("give --width and --height together")
 
     cam, url = connect(a.cam)
     now = read(cam, url, a.config)
@@ -146,7 +154,8 @@ def main() -> int:
     if a.action == "show":
         return 0
     try:
-        want = changed(now, encoding=a.encoding, profile=a.profile, fps=a.fps, gov=a.gov, kbps=a.kbps, cbr=a.cbr)
+        want = changed(now, encoding=a.encoding, profile=a.profile, fps=a.fps, gov=a.gov, kbps=a.kbps, cbr=a.cbr,
+                       width=a.width, height=a.height)
     except ValueError as e:
         print(f"refused: {e}")
         return 2
@@ -157,7 +166,7 @@ def main() -> int:
     cam.call(url, set_body(want))
     after = read(cam, url, a.config)
     print(f"{a.cam} after {summary(after)}")
-    same = all(after[k] == want[k] for k in ("encoding", "profile", "fps", "gov", "kbps", "cbr"))
+    same = all(after[k] == want[k] for k in ("encoding", "profile", "fps", "gov", "kbps", "cbr", "width", "height"))
     print("the camera took the new settings" if same else "the camera reports different settings")
     return 0 if same else 1
 

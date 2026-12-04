@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Production main stream (Simon, Dec 4 2026): `tools/onvif_encoder.py` can set the picture size
+  (`--width`/`--height`, together). All 10 cameras switched on the reference gateway on Dec 4 at
+  11:45 UTC to H.265 2560x1440, 15 fps, 2048 kbit/s CBR, a keyframe every 60 frames (4 s), with the
+  recorder stopped for 28 s (findings F13); measured afterwards 14.9 fps and about 2.1 Mbit/s on every
+  camera, recording gap about 45 s per camera. cameras.yaml comments updated. At constant 2 Mbit/s the
+  10 cameras record about 216 GB a day, so main-stream retention has to come down from 7 days.
+
 - Main-stream upload names for the cloud uploader (Option C, docs/main-upload.md): the storage guard
   gives each finished Frigate segment of the cameras in `site.main_upload_cameras` a second name (a
   hard link, no extra space) in `recordings/main/`, and removes it once the uploader's index lists the
