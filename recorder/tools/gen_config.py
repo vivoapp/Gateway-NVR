@@ -86,6 +86,15 @@ def load_inventory(path: Path) -> dict:
             raise InventoryError(f"{path}: site.{key} must be a whole number from {low} to {high}")
     if site["disk_target_percent"] >= site["disk_limit_percent"]:
         raise InventoryError(f"{path}: site.disk_target_percent must be below site.disk_limit_percent")
+    # Main-stream upload names for the cloud uploader (Option C, docs/main-upload.md): the cameras that
+    # get them, and the uploader's index file, relative to the recording disk.
+    ups = site.setdefault("main_upload_cameras", [])
+    if not isinstance(ups, list) or any(c not in seen for c in ups) or len(set(ups)) != len(ups):
+        raise InventoryError(f"{path}: site.main_upload_cameras must be a list of camera ids from 'cameras'")
+    index = site.setdefault("main_upload_index", "")
+    if not isinstance(index, str) or index.startswith("/") or ".." in Path(index).parts:
+        raise InventoryError(f"{path}: site.main_upload_index must be a path inside the recording disk, "
+                             "without a leading / or ..")
     site.setdefault("hwaccel", "preset-vaapi")
     site.setdefault("detect", {"width": 640, "height": 360, "fps": 5})
     data["site"] = site
@@ -190,6 +199,8 @@ def build_services(inv: dict, src: str) -> dict:
         "cameras": [cam["id"] for cam in inv["cameras"]],
         "segment_seconds": SEGMENT_SECONDS,
         **{key: site[key] for key in POLICY},
+        "main_upload_cameras": site["main_upload_cameras"],
+        "main_upload_index": site["main_upload_index"],
     }
 
 

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Main-stream upload names for the cloud uploader (Option C, docs/main-upload.md): the storage guard
+  gives each finished Frigate segment of the cameras in `site.main_upload_cameras` a second name (a
+  hard link, no extra space) in `recordings/main/`, and removes it once the uploader's index lists the
+  file as verified (same name, size and SHA-256). At the safe limit, verified footage goes first; footage
+  not yet uploaded goes last and is listed in `recordings/main/early-deletions.jsonl`. New health alerts
+  `upload_waiting` (warning, over 24 h) and `main_deleted_before_upload` (critical). `tools/mp4info.py`
+  reads an MP4's length, codec, size and frame rate from its index. Off by default
+  (`main_upload_cameras: []`). `tests/unit/test_main_upload.py` (25 tests).
+
 - Cloud uploader tests (M20, Haris): `tests/b2_block.py` cuts only the gateway's route to Backblaze B2
   for a set time (`block --minutes N`, `--dry-run`, `unblock`, `status`). DROP rules per B2 address in
   OUTPUT and FORWARD (the uploader's rootless Docker uses rootlesskit's gvisor network in the host's

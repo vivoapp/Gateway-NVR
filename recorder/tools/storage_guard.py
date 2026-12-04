@@ -5,14 +5,21 @@ Runs in the `storage` container (the pinned go2rtc image, for its Python), once 
 
 1. Substream retention (M9): segments whose start time is older than `substream_days` are
    deleted, and so are `.part` files the archiver left behind more than an hour ago.
-2. Old exports (M8): Frigate exports older than `export_days` are deleted through Frigate's API.
-3. Safe limit (M8, M9): when the recording disk is more than `disk_limit_percent` used, the
+2. Main-stream upload names (Option C): each finished Frigate segment of the cameras in
+   `main_upload_cameras` gets a second name (a hard link) in `recordings/main/` for the cloud
+   uploader, and the name is removed once the uploader's index lists it as verified
+   (tools/main_upload.py, docs/main-upload.md). Nothing is copied.
+3. Old exports (M8): Frigate exports older than `export_days` are deleted through Frigate's API.
+4. Safe limit (M8, M9): when the recording disk is more than `disk_limit_percent` used, the
    oldest footage is deleted first, one clock hour at a time, until use is back down to
    `disk_target_percent`. A main-stream hour is deleted through Frigate's API (files and
    database rows together); substream segments are deleted directly. Footage that started
    within the last hour is never deleted. Substream segments deleted this way before their
    `substream_days` ended are listed in `recordings/substream/early-deletions.jsonl`, one line
    per camera and hour, so the cloud uploader knows they are gone (docs/m9-retention.md).
+   Footage the uploader has verified (or that was never meant for upload) goes first; main-stream
+   footage not yet uploaded goes only when nothing else is left, and is listed in
+   `recordings/main/early-deletions.jsonl` (a critical health alert).
 
 Main-stream retention by days is Frigate's own (record.continuous.days in frigate/config.yml).
 The policy comes from services/config.json (generated from the site section of cameras.yaml).
@@ -37,6 +44,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import vivo  # noqa: E402
 from substream_archiver import PART_RE, SEGMENT_RE, parse_stamp  # noqa: E402
+import main_upload  # noqa: E402
 
 MEDIA_DIR = Path(os.environ.get("MEDIA_DIR", "/media/vivo"))
 # Lab only (tests/lab/README.md): treat the recording folder as a disk of this many bytes, used by the
@@ -66,6 +74,8 @@ class Layout:
         self.state = media / "frigate" / "state"          # Frigate database and caches
         self.substream = media / "recordings" / "substream"
         self.early_deletions = self.substream / "early-deletions.jsonl"
+        self.main_upload = media / "recordings" / "main"       # upload names: hard links (docs/main-upload.md)
+        self.main_early_deletions = self.main_upload / "early-deletions.jsonl"
 
 
 ISO = "%Y-%m-%dT%H:%M:%SZ"
@@ -119,7 +129,7 @@ def disk_usage(path: Path) -> tuple[int, int, float]:
 def recording_disk_usage(path: Path) -> tuple[int, int, float]:
     """disk_usage() of the recording disk, or of the lab's pretend disk when VIVO_LAB_DISK_BYTES is set."""
     if LAB_DISK_BYTES:
-        used = size_of(tree_files(path))
+        used = disk_bytes(tree_files(path))
         return used, max(0, LAB_DISK_BYTES - used), 100.0 * used / LAB_DISK_BYTES
     return disk_usage(path)
 
@@ -154,6 +164,33 @@ def size_of(files: list[Path]) -> int:
             total += f.stat().st_size
         except OSError:
             pass
+    return total
+
+
+def disk_bytes(files: list[Path]) -> int:
+    """Bytes these files take on the disk: a file with two names (an upload hard link) counts once."""
+    seen, total = set(), 0
+    for f in files:
+        try:
+            st = f.stat()
+        except OSError:
+            continue
+        if (st.st_dev, st.st_ino) not in seen:
+            seen.add((st.st_dev, st.st_ino))
+            total += st.st_size
+    return total
+
+
+def freeable(files: list[Path]) -> int:
+    """Bytes deleting these names frees now: files without another name (no upload name waiting)."""
+    total = 0
+    for f in files:
+        try:
+            st = f.stat()
+        except OSError:
+            continue
+        if st.st_nlink <= 1:
+            total += st.st_size
     return total
 
 
@@ -252,42 +289,81 @@ class Guard:
                 frigate_api("POST", "/exports/delete", {"ids": old})
         return len(old)
 
-    # 3. safe limit
+    # 3. main-stream upload names (docs/main-upload.md)
+    def main_uploads(self, now: float) -> None:
+        cams = [c for c in self.policy.get("main_upload_cameras", []) if c in self.policy.get("cameras", [])]
+        index = self.policy.get("main_upload_index") or ""
+        uploads = main_upload.Uploads(self.layout.main, self.layout.main_upload, self.dry_run)
+        made = uploads.link_new(cams, now)
+        removed = uploads.remove_verified(self.layout.media / index if index else None)
+        if made or removed:
+            log(f"main-stream upload names: {made} new, {removed} removed after the uploader verified them")
+        if not self.dry_run and self.layout.main_upload.is_dir():
+            today = day_start(time.strftime("%Y-%m-%d", time.gmtime(now)))
+            remove_empty_dirs(self.layout.main_upload, keep_from=today)
+
+    # 4. safe limit
     def relieve_pressure(self, now: float, limit: float, target: float) -> int:
+        """Delete the oldest footage, one clock hour at a time, until the disk is down to the target.
+
+        First footage whose deletion frees space now: Frigate hours with files that have no upload name
+        waiting (already verified in Backblaze, or never meant for upload), and substream segments.
+        Only when nothing of that is left: the oldest hour the uploader has not verified yet, both of its
+        names, each listed in recordings/main/early-deletions.jsonl. The newest hour is never deleted."""
         used, avail, pct = recording_disk_usage(self.layout.media)
         if pct < limit:
             return 0
         log(f"recording disk {pct:.1f}% used, above the safe limit of {limit:g}%: deleting the oldest footage "
             f"down to {target:g}%")
-        freed_total, hours, gone = 0, 0, set()
+        freed_total, hours, gone, gone_up = 0, 0, set(), set()
+        free_by_hour: dict[int, int] = {}
         while pct > target:
             main = [h for h in main_hours(self.layout) if h not in gone]
-            sub = substream_segments(self.layout)
-            sub = [(s, f) for s, f in sub if s // HOUR * HOUR not in gone]
-            candidates = ([main[0]] if main else []) + ([sub[0][0] // HOUR * HOUR] if sub else [])
-            if not candidates:
-                log("nothing left to delete")
-                break
-            hour = min(candidates)
+            first_main = next((h for h in main if self.main_freeable(h, free_by_hour) > 0), None)
+            sub = [(s, f) for s, f in substream_segments(self.layout) if s // HOUR * HOUR not in gone]
+            candidates = ([first_main] if first_main is not None else []) + ([sub[0][0] // HOUR * HOUR] if sub else [])
+            if candidates:
+                hour = min(candidates)
+                up_hour = []
+            else:
+                up = [(s, f) for s, f in main_upload.upload_segments(self.layout.main_upload)
+                      if s // HOUR * HOUR not in gone_up]
+                if not up:
+                    log("nothing left to delete")
+                    break
+                hour = up[0][0] // HOUR * HOUR
+                up_hour = [(s, f) for s, f in up if hour <= s < hour + HOUR]
             if hour + HOUR > now - KEEP_NEWEST:
                 log(f"still {pct:.1f}% used, but everything left is from the last {KEEP_NEWEST // 60} minutes; "
                     "not deleting it")
                 break
-            freed = 0
-            if main and main[0] == hour:
-                freed += self.delete_main_hour(hour)
-            sub_hour = [(s, f) for s, f in sub if hour <= s < hour + HOUR]
-            sub_files = [f for _, f in sub_hour]
-            if sub_files:
-                freed += size_of(sub_files)
-                self.delete(sub_files)
-            gone.add(hour)
+            freed, what = 0, []
+            if up_hour:   # nothing verified is left: the oldest footage not yet uploaded goes, both names
+                if hour in main:
+                    self.delete_main_hour(hour)
+                    gone.add(hour)
+                files = [f for _, f in up_hour]
+                freed += size_of(files)
+                self.delete(files)
+                gone_up.add(hour)
+                what.append("main stream not yet uploaded")
+                self.note_main_early(up_hour, now)
+            else:
+                if hour == first_main:
+                    freed += free_by_hour[hour]
+                    self.delete_main_hour(hour)
+                    what.append("main stream")
+                sub_hour = [(s, f) for s, f in sub if hour <= s < hour + HOUR]
+                sub_files = [f for _, f in sub_hour]
+                if sub_files:
+                    freed += size_of(sub_files)
+                    self.delete(sub_files)
+                    what.append("substream")
+                gone.add(hour)
+                self.note_early(sub_hour, now)
             hours += 1
             freed_total += freed
-            log(f"deleted the hour from {vivo.utc(hour)}: {freed / 1e9:.2f} GB "
-                f"({'main stream' if main and main[0] == hour else ''}{' and ' if main and main[0] == hour and sub_files else ''}"
-                f"{'substream' if sub_files else ''})")
-            self.note_early(sub_hour, now)
+            log(f"deleted the hour from {vivo.utc(hour)}: {freed / 1e9:.2f} GB ({' and '.join(what)})")
             if self.dry_run:
                 used -= freed
                 pct = 100.0 * used / (used + avail + freed_total) if used + avail else 0.0
@@ -298,6 +374,18 @@ class Guard:
         log(f"recording disk now {pct:.1f}% used after deleting {hours} hours ({freed_total / 1e9:.2f} GB)")
         return hours
 
+    def main_freeable(self, hour: int, cache: dict[int, int]) -> int:
+        if hour not in cache:
+            cache[hour] = freeable(tree_files(main_hour_dir(self.layout, hour)))
+        return cache[hour]
+
+    def note_main_early(self, segments: list[tuple[int, Path]], now: float) -> None:
+        """List main-stream upload names deleted before the uploader verified them (critical alert)."""
+        records = early_records(segments, now)
+        log(f"main stream deleted before upload for {', '.join(r['camera'] for r in records)}: "
+            + ("not listed (dry run)" if self.dry_run else f"listed in main/{self.layout.main_early_deletions.name}"))
+        self.append_records(self.layout.main_early_deletions, records)
+
     def note_early(self, segments: list[tuple[int, Path]], now: float) -> None:
         """List substream segments deleted before their retention ended in early-deletions.jsonl."""
         cutoff = now - self.policy["substream_days"] * 86400
@@ -306,13 +394,16 @@ class Guard:
             return
         log(f"substream deleted early for {', '.join(r['camera'] for r in records)}: "
             + ("not listed (dry run)" if self.dry_run else f"listed in {self.layout.early_deletions.name}"))
-        if self.dry_run:
+        self.append_records(self.layout.early_deletions, records)
+
+    def append_records(self, path: Path, records: list[dict]) -> None:
+        if self.dry_run or not records:
             return
         try:   # after the delete on purpose: on a full disk, the deletion frees the space for the line
-            with open(self.layout.early_deletions, "a") as out:
+            with open(path, "a") as out:
                 out.write("".join(json.dumps(r) + "\n" for r in records))
         except OSError as e:   # the cleanup must carry on; the storage log above still shows what went
-            log(f"could not write {self.layout.early_deletions.name}: {e}")
+            log(f"could not write {path.name}: {e}")
 
     def delete_main_hour(self, hour: int) -> int:
         d = main_hour_dir(self.layout, hour)
@@ -337,6 +428,7 @@ class Guard:
     def run_once(self, limit: float | None = None, target: float | None = None) -> None:
         now = time.time()
         self.substream_retention(now)
+        self.main_uploads(now)
         self.export_cleanup(now)
         self.relieve_pressure(now, limit if limit is not None else self.policy["disk_limit_percent"],
                               target if target is not None else self.policy["disk_target_percent"])

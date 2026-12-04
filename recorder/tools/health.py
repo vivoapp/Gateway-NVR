@@ -35,6 +35,7 @@ import storage_guard as sg  # noqa: E402
 import vivo  # noqa: E402
 import vivo_disk  # noqa: E402
 from substream_archiver import SEGMENT_RE, parse_stamp  # noqa: E402
+import main_upload  # noqa: E402
 
 PORT = int(os.environ.get("VIVO_HEALTH_PORT", "9101"))
 INTERVAL = 10
@@ -52,6 +53,7 @@ LEVELS = {
     "temperature_c": 80,                # CPU package, two samples in a row
     "clock_offset_s": 1.0,              # chrony offset, or chrony not synchronized
     "early_deletion_shown_h": 24,       # an early substream deletion stays an alert this long
+    "upload_waiting_h": 24,             # oldest main-stream upload name still waiting for the uploader (Option C)
 }
 ALERTS = {
     "camera_offline": "a camera's main stream stopped delivering video",
@@ -64,6 +66,8 @@ ALERTS = {
     "clock_not_synced": "chrony is not synchronized, or the clock is off by more than the limit",
     "container_down": "a recorder container is not running",
     "early_deletion": "substream segments were deleted before their retention ended, to keep the disk under its safe limit",
+    "upload_waiting": "the oldest main-stream file waiting for the cloud uploader is older than the limit (Option C)",
+    "main_deleted_before_upload": "main-stream files were deleted before the cloud uploader verified them, to keep the disk under its safe limit",
     "video_api_down": "the Video API (Block C, /opt/vivo-video-api) is installed but does not answer",
 }
 VIDEO_API_DIR = Path(os.environ.get("VIDEO_API_DIR", "/opt/vivo-video-api"))
@@ -202,6 +206,20 @@ def evaluate(snap: dict, memory: dict, now: float, levels: dict = LEVELS) -> lis
             f"{max(r['end'] for r in recs)} deleted before their retention ended, to keep the disk under its "
             f"safe limit; newest deletion at "
             f"{max(r['deleted_at'] for r in recs)} (early-deletions.jsonl)",
+            since=min(sg.parse_iso(r["deleted_at"]) for r in recs))
+    up = disk.get("main_upload", {})
+    if up.get("oldest_waiting") and now - sg.parse_iso(up["oldest_waiting"]) > levels["upload_waiting_h"] * 3600:
+        age_h = (now - sg.parse_iso(up["oldest_waiting"])) / 3600
+        add("upload_waiting", "main/uploads", "warning",
+            f"oldest main-stream file waiting for the uploader started {up['oldest_waiting']} ({age_h:.0f} h ago)")
+    lost: dict[str, list[dict]] = {}
+    for entry in up.get("deleted_before_upload", []):
+        lost.setdefault(entry.get("camera", "?"), []).append(entry)
+    for cam, recs in lost.items():
+        add("main_deleted_before_upload", f"{cam}/main", "critical",
+            f"{sum(r.get('segments', 0) for r in recs)} main-stream segments from {min(r['start'] for r in recs)} to "
+            f"{max(r['end'] for r in recs)} deleted before the uploader verified them, to keep the disk under its "
+            f"safe limit; newest deletion at {max(r['deleted_at'] for r in recs)} (main/early-deletions.jsonl)",
             since=min(sg.parse_iso(r["deleted_at"]) for r in recs))
     temp = snap.get("gateway", {}).get("temperature_c")
     hot = temp is not None and temp >= levels["temperature_c"]
@@ -362,7 +380,18 @@ class Collector:
             self.smart_cache = (now, ssd)
         d["ssd"] = ssd
         d["early_deletions"] = self.early_deletions(media, now)
+        d["main_upload"] = self.main_upload(media, now)
         return d
+
+    def main_upload(self, media: Path, now: float) -> dict:
+        """Oldest upload name still waiting, and main-stream files deleted before upload in the last day."""
+        layout = sg.Layout(media)
+        if not layout.main_upload.is_dir():
+            return {}
+        oldest = main_upload.oldest_waiting(layout.main_upload)
+        since = now - LEVELS["early_deletion_shown_h"] * 3600
+        lost = [r for r in sg.read_early_deletions(layout.main_early_deletions) if sg.parse_iso(r["deleted_at"]) >= since]
+        return {"oldest_waiting": sg.iso(oldest) if oldest is not None else None, "deleted_before_upload": lost}
 
     def early_deletions(self, media: Path, now: float) -> list[dict]:
         """early-deletions.jsonl lines from the last early_deletion_shown_h hours; read again only when the file changes."""
