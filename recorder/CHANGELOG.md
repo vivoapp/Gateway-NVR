@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Cloud uploader tests (M20, Haris): `tests/b2_block.py` cuts only the gateway's route to Backblaze B2
+  for a set time (`block --minutes N`, `--dry-run`, `unblock`, `status`). DROP rules per B2 address in
+  OUTPUT and FORWARD (the uploader's rootless Docker uses rootlesskit's gvisor network in the host's
+  namespace, so its traffic leaves through OUTPUT), marked `vivo-b2-block`; a systemd timer restores
+  the route 2 minutes after the planned end even if the script is killed, and nothing is blocked
+  without it. Checks before, during and after the cut; times in `reports/b2-block-events.jsonl`.
+  Dry run on the reference gateway Nov 30 2026: 4 IPv4 addresses (all answer), 4 IPv6 (no route).
+  `tests/unit/test_b2_block.py` (15 tests).
+
+- 1080p picture comparison for the cloud recording options (Nov 30 2026): `tests/picture_compare.py`
+  converts three main-stream segments from the last 24 hours (brightest, darkest, busiest) to 1080p
+  H.264 at 600 kbit/s and 1 Mbit/s with Quick Sync, times it, and scores each against the original
+  with VMAF, SSIM and PSNR. Runs in a throwaway container from the Frigate image with recordings
+  read-only, 1 CPU and no network; stills stay on the gateway (root only), the report has numbers only.
+
 - Mender images (M27): `gateway/setup.sh` merges its Docker log limits and `live-restore` into
   `/etc/docker/daemon.json` instead of writing over the file, so the image's `"data-root": "/data/docker"`
   (and any other key) is kept; before, a run would have moved Docker's data back to the root partition.
