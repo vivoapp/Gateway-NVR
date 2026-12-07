@@ -53,6 +53,7 @@ cameras:
     port: 554
     main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
     sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
+    hwaccel: preset-intel-qsv-h264   # substream switched to H.264 on Nov 26 for the all-camera test
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
     model: "A_ONVIF_CAMERA N501"
@@ -65,6 +66,7 @@ cameras:
     port: 554
     main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
     sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
+    hwaccel: preset-intel-qsv-h264   # substream switched to H.264 on Nov 26 for the all-camera test
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
     model: "A_ONVIF_CAMERA N501"
@@ -77,6 +79,7 @@ cameras:
     port: 554
     main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
     sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
+    hwaccel: preset-intel-qsv-h264   # substream switched to H.264 on Nov 26 for the all-camera test
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
     model: "A_ONVIF_CAMERA N501"
@@ -89,6 +92,7 @@ cameras:
     port: 554
     main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
     sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
+    hwaccel: preset-intel-qsv-h264   # substream switched to H.264 on Nov 26 for the all-camera test
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
     model: "A_ONVIF_CAMERA N501"
@@ -101,6 +105,7 @@ cameras:
     port: 554
     main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
     sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
+    hwaccel: preset-intel-qsv-h264   # substream switched to H.264 on Nov 26 for the all-camera test
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
     model: "A_ONVIF_CAMERA N501"
@@ -113,6 +118,7 @@ cameras:
     port: 554
     main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
     sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
+    hwaccel: preset-intel-qsv-h264   # substream switched to H.264 on Nov 26 for the all-camera test
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
     model: "A_ONVIF_CAMERA N501"
@@ -125,6 +131,7 @@ cameras:
     port: 554
     main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
     sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
+    hwaccel: preset-intel-qsv-h264   # substream switched to H.264 on Nov 26 for the all-camera test
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
     model: "A_ONVIF_CAMERA N501"
@@ -137,6 +144,7 @@ cameras:
     port: 554
     main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
     sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
+    hwaccel: preset-intel-qsv-h264   # substream switched to H.264 on Nov 26 for the all-camera test
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
     model: "A_ONVIF_CAMERA N501"
@@ -149,6 +157,7 @@ cameras:
     port: 554
     main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
     sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
+    hwaccel: preset-intel-qsv-h264   # substream switched to H.264 on Nov 26 for the all-camera test
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
     model: "A_ONVIF_CAMERA N501"

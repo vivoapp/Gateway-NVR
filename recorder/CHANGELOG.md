@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- cameras.yaml matches the reference gateway again: cam02 to cam10 have `hwaccel: preset-intel-qsv-h264`
+  since their substreams moved to H.264 on Nov 26. The line was set on the gateway but missing here, so
+  the generated Frigate config here differed from the running one. Now the generated Frigate and go2rtc
+  configs are the same as on the gateway (checked Dec 7).
+
 - Main-stream upload names: `site.main_upload_index` can now be the uploader's index folder, as Haris's
   uploader writes one index file per day (`index-YYYY-MM-DD.jsonl`). Every `.jsonl` file in the folder
   is read, each from where it stopped (inode and offset per file in `recordings/main/state.json`);
