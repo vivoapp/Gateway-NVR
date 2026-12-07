@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Main-stream upload names: `site.main_upload_index` can now be the uploader's index folder, as Haris's
+  uploader writes one index file per day (`index-YYYY-MM-DD.jsonl`). Every `.jsonl` file in the folder
+  is read, each from where it stopped (inode and offset per file in `recordings/main/state.json`);
+  files the uploader removes are forgotten, hidden files are skipped, and a folder that cannot be
+  listed keeps every place for the next pass. A single index file still works.
+  The folder must be on the recording disk, the only disk the storage guard sees.
+  `tests/unit/test_main_upload.py` (34 tests).
+
 - Production main stream (Simon, Dec 4 2026): `tools/onvif_encoder.py` can set the picture size
   (`--width`/`--height`, together). All 10 cameras switched on the reference gateway on Dec 4 at
   11:45 UTC to H.265 2560x1440, 15 fps, 2048 kbit/s CBR, a keyframe every 60 frames (4 s), with the

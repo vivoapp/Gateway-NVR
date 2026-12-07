@@ -19,7 +19,8 @@ site:
   # segment of these cameras gets a second name (a hard link, no extra space) in recordings/main/;
   # the name is removed once the uploader's index lists it as verified. Empty: off.
   main_upload_cameras: []
-  main_upload_index: ""        # the uploader's index file, relative to the recording disk (from Haris)
+  main_upload_index: ""        # the uploader's index folder (one .jsonl file per day) or index file,
+                               # relative to the recording disk, e.g. cloud-main/index (from Haris)
   # Intel QSV for H.265: these cameras' H.265 trips ffmpeg's own HEVC parser ("Error constructing
   # the frame RPS"), which makes VAAPI decoding crash; QSV decodes it cleanly (docs/findings.md F9).
   # If the cameras are switched to H.264, use preset-intel-qsv-h264 (or preset-vaapi).

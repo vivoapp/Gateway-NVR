@@ -269,6 +269,104 @@ class Verified(Disk):
         self.assertEqual(self.up.remove_verified(self.root / "missing.jsonl"), 0)
         self.assertEqual(self.up.remove_verified(None), 0)
 
+    # an index folder: the uploader writes one file per day, index-YYYY-MM-DD.jsonl
+    def folder(self) -> Path:
+        folder = self.root / "cloud-main" / "index"
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
+
+    def test_an_index_folder_reads_every_daily_file(self):
+        folder = self.folder()
+        (folder / "index-2026-12-06.jsonl").write_text(self.record(NOW - 600))
+        (folder / "index-2026-12-07.jsonl").write_text(self.record(NOW - 590) + self.record(NOW - 580))
+        self.assertEqual(self.up.remove_verified(folder), 3)
+        self.assertFalse(any(self.upload_name("cam01", NOW - s).exists() for s in (600, 590, 580)))
+        self.assertTrue(all(src.exists() for src in self.src))  # Frigate's own names keep the video
+
+    def test_each_daily_file_keeps_its_own_place(self):
+        folder = self.folder()
+        old, new = folder / "index-2026-12-06.jsonl", folder / "index-2026-12-07.jsonl"
+        line = self.record(NOW - 580)
+        old.write_text(self.record(NOW - 600))
+        new.write_text(self.record(NOW - 590) + line[:20])     # a line still being written
+        self.assertEqual(self.up.remove_verified(folder), 2)
+        with new.open("a") as f:
+            f.write(line[20:])
+        self.assertEqual(self.up.remove_verified(folder), 1)
+        self.assertEqual(self.up.remove_verified(folder), 0)
+        places = json.loads((self.root / "recordings" / "main" / "state.json").read_text())["index_files"]
+        self.assertEqual({n: p["offset"] for n, p in places.items()},
+                         {old.name: old.stat().st_size, new.name: new.stat().st_size})
+
+    def test_a_new_day_is_read_and_a_removed_day_is_forgotten(self):
+        folder = self.folder()
+        old = folder / "index-2026-12-06.jsonl"
+        old.write_text(self.record(NOW - 600))
+        self.up.remove_verified(folder)
+        old.unlink()                                            # the uploader's own retention
+        (folder / "index-2026-12-07.jsonl").write_text(self.record(NOW - 590))
+        self.assertEqual(self.up.remove_verified(folder), 1)
+        places = json.loads((self.root / "recordings" / "main" / "state.json").read_text())["index_files"]
+        self.assertEqual(list(places), ["index-2026-12-07.jsonl"])
+
+    def test_the_uploaders_real_line_format(self):
+        """The format seen in Haris's index on the gateway (Dec 7 2026): schema 1, no "stream" field,
+        key = prefix/<camera>/<day>/<file name>."""
+        name = self.upload_name("cam01", NOW - 600)
+        data = name.read_bytes()
+        day = name.parent.name
+        rec = {"bucket": "Vivocontrol", "camera_id": "cam01", "end_utc": "x", "etag": "e",
+               "key": f"main-dev-gateway-01/cam01/{day}/{name.name}", "schema": 1,
+               "sha256": hashlib.sha256(data).hexdigest(), "size": len(data), "start_utc": "x", "uploaded_at": "x"}
+        folder = self.folder()
+        (folder / f"index-{day}.jsonl").write_text(json.dumps(rec) + "\n")
+        self.assertEqual(self.up.remove_verified(folder), 1)
+        self.assertFalse(name.exists())
+
+    def test_a_folder_that_cannot_be_listed_keeps_every_place(self):
+        folder = self.folder()
+        (folder / "index-2026-12-07.jsonl").write_text(self.record(NOW - 600))
+        self.up.remove_verified(folder)
+        state = self.root / "recordings" / "main" / "state.json"
+        before = json.loads(state.read_text())["index_files"]
+        with mock.patch.object(mu.os, "listdir", side_effect=PermissionError("denied")):
+            self.assertEqual(self.up.remove_verified(folder), 0)
+        self.assertEqual(json.loads(state.read_text())["index_files"], before)
+
+    def test_switching_from_a_file_to_a_folder_drops_the_old_place(self):
+        self.index.write_text(self.record(NOW - 600))
+        self.up.remove_verified(self.index)
+        folder = self.folder()
+        (folder / "index-2026-12-07.jsonl").write_text(self.record(NOW - 590))
+        self.assertEqual(self.up.remove_verified(folder), 1)
+        state = json.loads((self.root / "recordings" / "main" / "state.json").read_text())
+        self.assertNotIn("index", state)
+        self.assertIn("index-2026-12-07.jsonl", state["index_files"])
+
+    def test_other_files_in_the_folder_are_ignored(self):
+        folder = self.folder()
+        (folder / ".index-2026-12-07.jsonl.tmp").write_text(self.record(NOW - 600))
+        (folder / "notes.txt").write_text(self.record(NOW - 590))
+        (folder / "old.jsonl").mkdir()
+        self.assertEqual(self.up.remove_verified(folder), 0)
+        self.assertTrue(self.upload_name("cam01", NOW - 600).exists())
+
+    def test_a_folder_made_after_the_setting_is_read_once_it_exists(self):
+        folder = self.root / "cloud-main" / "index"
+        self.assertEqual(self.up.remove_verified(folder), 0)    # not there yet: nothing happens
+        self.folder()
+        (folder / "index-2026-12-07.jsonl").write_text(self.record(NOW - 600))
+        self.assertEqual(self.up.remove_verified(folder), 1)
+
+    def test_the_storage_guard_reads_a_folder_setting(self):
+        folder = self.folder()
+        (folder / "index-2026-12-07.jsonl").write_text(self.record(NOW - 600))
+        policy = {"cameras": ["cam01"], "main_upload_cameras": ["cam01"], "main_upload_index": "cloud-main/index"}
+        with mock.patch.object(sg, "log"):
+            sg.Guard(self.layout, policy).main_uploads(NOW)
+        self.assertFalse(self.upload_name("cam01", NOW - 600).exists())
+        self.assertTrue(self.upload_name("cam01", NOW - 590).exists())
+
 
 class FakeDisk:
     """A disk of `total` bytes; a file with two names counts once, as on the real disk."""
