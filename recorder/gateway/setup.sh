@@ -12,12 +12,14 @@
 #   kernel     Ubuntu HWE kernel (N150 graphics need it); the first run asks for one reboot
 #   time       UTC system clock, chrony NTP (also serves time to the cameras on LAN_CIDRS)
 #   docker     Docker Engine + Compose at the versions pinned in versions.env
-#   disk       recording disk mounted at MEDIA_ROOT (ext4, by UUID, nofail); --create-lv SIZE
+#   disk       recording disk at MEDIA_ROOT (ext4, by UUID or an existing LABEL= entry, nofail, short
+#              write cache); --create-lv SIZE
 #              makes it a new LVM volume next to the OS instead (no separate disk); --add-disk
 #              /dev/XXX ERASES that disk and grows the LVM recording volume onto it
 #   ssh        SSH by key only, password login off
 #   firewall   deny inbound except LAN/admin networks, including Docker ports
-#   stack      install to /opt/vivo-gateway, systemd unit, pull and start
+#   stack      install to /opt/vivo-gateway (owned by root), systemd units (recorder, health
+#              endpoint, disk watch), pull and start
 #
 # Safe to run again: every step checks what is already done.
 # --format-disk ERASES the given disk; it asks for a typed confirmation unless --yes.
@@ -55,6 +57,52 @@ put_file() { # <path> <mode> ; content on stdin
   if (( DRY_RUN )); then sed 's/^/      | /' "$tmp"; rm -f "$tmp"; return 0; fi
   install -D -m "$mode" "$tmp" "$path"; rm -f "$tmp"
 }
+# The source field of the fstab entry for a mount point, if it is by UUID= or LABEL=; empty if none.
+# setup.sh writes UUID= itself; Mender images carry LABEL=vivo-media, because one image serves
+# gateways whose disks all have different UUIDs.
+media_fstab_source() { # <fstab file> <mount point>
+  awk -v m="$2" '$1 !~ /^#/ && $2 == m && $1 ~ /^(UUID|LABEL)=./ {src = $1} END {print src}' "$1"
+}
+# How many attached disks match a LABEL=... (blkid exits 2 when none does; that is a count of 0).
+label_disk_count() { # <LABEL=name>
+  { blkid -t "$1" -o device 2>/dev/null || true; } | wc -l | tr -d ' '
+}
+# Docker's settings file: our keys (gateway/files/daemon.json) over the keys already in the file.
+# Mender images set "data-root": "/data/docker" there, so Docker's data stays on /data and not on
+# the A/B root partitions; writing our file over it would move Docker back to /var/lib/docker.
+# Prints the existing file unchanged when it already has our values, our file when there is nothing
+# else to keep; stops (and prints nothing) when the existing file is not a JSON object.
+docker_daemon_json() { # <existing file> <our file> ; result on stdout
+  python3 - "$1" "$2" <<'PY'
+import json, sys
+path, ours_path = sys.argv[1], sys.argv[2]
+with open(ours_path) as f:
+    ours_text = f.read()
+ours = json.loads(ours_text)
+try:
+    with open(path) as f:
+        text = f.read()
+except FileNotFoundError:
+    sys.stdout.write(ours_text)
+    sys.exit(0)
+try:
+    existing = json.loads(text) if text.strip() else {}
+except ValueError as e:
+    sys.exit(f"{path} is not valid JSON ({e}); fix or remove it, then run again")
+if not isinstance(existing, dict):
+    sys.exit(f"{path} is not a JSON object; fix or remove it, then run again")
+merged = {**existing, **ours}
+kept = [k for k in existing if k not in ours]
+if kept:
+    print(f"    kept from {path}: {', '.join(kept)}", file=sys.stderr)
+if merged == existing:
+    sys.stdout.write(text)
+elif merged == ours:
+    sys.stdout.write(ours_text)
+else:
+    sys.stdout.write(json.dumps(merged, indent=2) + "\n")
+PY
+}
 
 while (( $# )); do
   case "$1" in
@@ -66,7 +114,7 @@ while (( $# )); do
     --add-disk) ADD_DISK="${2:?}"; shift ;;
     --yes) ASSUME_YES=1 ;;
     --allow-password-lockout) ALLOW_LOCKOUT=1 ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
     *) die "unknown option $1" ;;
   esac
   shift
@@ -184,12 +232,20 @@ step_docker() {
 deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable
 EOF
   run apt-get update -q
-  run sh -c 'apt-mark unhold docker-ce docker-ce-cli containerd.io docker-compose-plugin >/dev/null 2>&1 || true'
+  run sh -c 'apt-mark unhold docker-ce docker-ce-cli containerd.io docker-compose-plugin docker-ce-rootless-extras >/dev/null 2>&1 || true'
   run env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --allow-downgrades \
     "docker-ce=$DOCKER_CE_VERSION" "docker-ce-cli=$DOCKER_CE_VERSION" \
-    "containerd.io=$CONTAINERD_VERSION" "docker-compose-plugin=$COMPOSE_PLUGIN_VERSION"
-  run apt-mark hold docker-ce docker-ce-cli containerd.io docker-compose-plugin
-  put_file /etc/docker/daemon.json 644 < "$REPO/gateway/files/daemon.json"
+    "containerd.io=$CONTAINERD_VERSION" "docker-compose-plugin=$COMPOSE_PLUGIN_VERSION" \
+    "docker-ce-rootless-extras=$DOCKER_CE_VERSION" uidmap dbus-user-session acl
+  # docker-ce-rootless-extras, uidmap, dbus-user-session and acl: the cloud uploader's rootless Docker
+  # (cloud/, M19 and M20) needs them. The extras follow docker-ce's version; the other three are Ubuntu's.
+  run apt-mark hold docker-ce docker-ce-cli containerd.io docker-compose-plugin docker-ce-rootless-extras
+  # Merge, not overwrite: keep data-root and any other key the image or an admin set (see
+  # docker_daemon_json). Captured first, so a bad existing file stops the step before anything is written.
+  local daemon
+  daemon="$(docker_daemon_json /etc/docker/daemon.json "$REPO/gateway/files/daemon.json")" \
+    || die "cannot merge /etc/docker/daemon.json (see the message above)"
+  printf '%s\n' "$daemon" | put_file /etc/docker/daemon.json 644
 
   # Start Docker after the recording disk is mounted (but still start without it,
   # so go2rtc live view keeps working and Frigate reports the missing disk).
@@ -235,14 +291,21 @@ step_disk() {
     run mkfs.ext4 -F -L vivo-media -m 0 "$FORMAT_DISK"
   fi
 
-  local uuid line
+  local src line
   if [[ -n "$FORMAT_DISK" ]]; then
-    uuid="$( (( DRY_RUN )) && echo DRYRUN-UUID || blkid -s UUID -o value "$FORMAT_DISK")"
+    src="UUID=$( (( DRY_RUN )) && echo DRYRUN-UUID || blkid -s UUID -o value "$FORMAT_DISK")"
   else
-    uuid="$(awk -v m="$MEDIA_ROOT" '$2==m && $1 ~ /^UUID=/ {sub("UUID=","",$1); print $1}' /etc/fstab)"
-    [[ -n "$uuid" ]] || die "no fstab entry for $MEDIA_ROOT; run with --format-disk /dev/XXX (or add one by UUID)"
+    src="$(media_fstab_source /etc/fstab "$MEDIA_ROOT")"
+    [[ -n "$src" ]] || die "no fstab entry for $MEDIA_ROOT; run with --format-disk /dev/XXX (or add one by UUID= or LABEL=)"
+    if [[ "$src" == LABEL=* ]]; then
+      # A label must name one disk. Every disk this script formats is labelled vivo-media, so an
+      # old recording disk plugged in next to the new one would let the mount pick either.
+      local n; n="$(label_disk_count "$src")"
+      (( n <= 1 )) || die "$n disks have $src; unplug or relabel the extra one(s) first"
+    fi
   fi
-  line="UUID=$uuid $MEDIA_ROOT ext4 defaults,noatime,nofail,x-systemd.device-timeout=15s 0 2"
+  # The options stay the same with UUID= or LABEL= (Mender images use this exact line).
+  line="$src $MEDIA_ROOT ext4 defaults,noatime,commit=2,nofail,x-systemd.device-timeout=15s 0 2"
   if ! grep -qxF "$line" /etc/fstab; then
     # Replace any older entry for MEDIA_ROOT (e.g. a replaced or re-formatted disk), then add ours.
     printf '    fstab: %s\n' "$line"
@@ -253,7 +316,7 @@ step_disk() {
       mv /etc/fstab.vivo-new /etc/fstab
     fi
   fi
-  ok "fstab entry uses UUID=$uuid with nofail"
+  ok "fstab entry uses $src with nofail"
 
   # The mount point itself is made immutable while nothing is mounted on it, so if
   # the disk is ever missing, nothing (Frigate included) can write to the OS disk.
@@ -264,7 +327,21 @@ step_disk() {
     run mount "$MEDIA_ROOT"
   fi
   (( DRY_RUN )) || mountpoint -q "$MEDIA_ROOT" || die "$MEDIA_ROOT is not mounted"
-  run mkdir -p "$MEDIA_ROOT/frigate/state" "$MEDIA_ROOT/frigate/media"
+
+  # Power loss (M11): Linux keeps written data in memory for up to 30 s by default, so a power cut
+  # left the newest segments, already moved to the disk by Frigate, as empty files (up to 49 s of
+  # video, Nov 6). Data older than 3 s is now written out every second and the journal commits
+  # every 2 s (commit=2 above), so new footage is safe on the disk within about 6 s.
+  put_file /etc/sysctl.d/90-vivo-recording.conf 644 <<'EOF'
+# Installed by gateway/setup.sh (M11): new footage reaches the disk within seconds, not 30 s.
+vm.dirty_expire_centisecs = 300
+vm.dirty_writeback_centisecs = 100
+EOF
+  run sysctl -q -p /etc/sysctl.d/90-vivo-recording.conf
+  if ! findmnt -no OPTIONS "$MEDIA_ROOT" 2>/dev/null | grep -q 'commit=2'; then
+    run mount -o remount,commit=2 "$MEDIA_ROOT"
+  fi
+  run mkdir -p "$MEDIA_ROOT/frigate/state" "$MEDIA_ROOT/frigate/media" "$MEDIA_ROOT/recordings/substream"
 
   # --add-disk: more recording space on the same path. The disk joins the recording volume's
   # LVM group and the volume (and its ext4) grows onto that disk only, while mounted. If either
@@ -353,13 +430,20 @@ step_firewall() {
   local c
   for c in ${ADMIN_CIDRS//,/ }; do run ufw allow from "$c" to any port 22 proto tcp comment 'vivo ssh'; done
   for c in ${LAN_CIDRS//,/ }; do run ufw allow from "$c" to any port 123 proto udp comment 'vivo ntp for cameras'; done
+  for c in ${LAN_CIDRS//,/ }; do run ufw allow from "$c" to any port 9101 proto tcp comment 'vivo health (M22)'; done
 
   # Docker-published ports skip ufw's INPUT rules, so they are filtered in DOCKER-USER.
   local rules="" nets
   nets="$(printf '%s,%s' "$LAN_CIDRS" "$ADMIN_CIDRS" | tr ',' '\n' | sed '/^$/d' | sort -u)"
   for c in $nets; do rules+="-A DOCKER-USER -s $c -j RETURN"$'\n'; done
+  local public="# WEBRTC_PUBLIC is off: UDP 8555 only from the networks above"
+  # Answers to the gateway's own traffic pass the RELATED,ESTABLISHED rule above; this limits only new
+  # packets from one address (a viewer sends a few dozen a second), so a flood cannot fill the uplink.
+  [[ "${WEBRTC_PUBLIC:-0}" == "1" ]] && public="-A DOCKER-USER -p udp --dport 8555 -m hashlimit --hashlimit-name vivo-webrtc --hashlimit-mode srcip --hashlimit-above 200/sec --hashlimit-burst 400 -j DROP
+-A DOCKER-USER -p udp --dport 8555 -j RETURN"
   local block
   block="$(sed -e "/@ALLOWED_NETWORKS@/{r /dev/stdin" -e 'd}' "$REPO/gateway/files/ufw-docker-user.rules" <<<"${rules%$'\n'}")"
+  block="${block/@PUBLIC_WEBRTC@/$public}"
   local after=/etc/ufw/after.rules new
   new="$(sed '/^# BEGIN VIVO DOCKER-USER$/,/^# END VIVO DOCKER-USER$/d' "$after" 2>/dev/null || true)"
   printf '%s\n%s\n' "$new" "$block" | put_file "$after" 640
@@ -379,15 +463,22 @@ step_stack() {
   fi
   run python3 "$REPO/tools/gen_config.py" --check
   run install -d -m 755 "$INSTALL_DIR"
-  run rsync -a --delete --exclude .git --exclude reports "$REPO/" "$INSTALL_DIR/"
+  # Owned by root: the health service runs these files as root (M22).
+  run rsync -a --delete --chown=root:root --chmod=go-w --exclude .git --exclude reports "$REPO/" "$INSTALL_DIR/"
   run ln -sf "$INSTALL_DIR/bin/vivo-compose" /usr/local/bin/vivo-compose
+  run ln -sf "$INSTALL_DIR/bin/vivo-disk" /usr/local/bin/vivo-disk
   local mount_unit; mount_unit="$(systemd-escape -p --suffix=mount "$MEDIA_ROOT")"
-  sed -e "s#@INSTALL_DIR@#$INSTALL_DIR#g" -e "s#@MEDIA_MOUNT@#$mount_unit#g" \
-    "$REPO/gateway/files/vivo-gateway.service" | put_file /etc/systemd/system/vivo-gateway.service 644
+  local unit
+  for unit in vivo-gateway.service vivo-cut-cleanup.service vivo-health.service vivo-disk-watch.service vivo-disk-watch.timer; do
+    sed -e "s#@INSTALL_DIR@#$INSTALL_DIR#g" -e "s#@MEDIA_MOUNT@#$mount_unit#g" \
+      "$REPO/gateway/files/$unit" | put_file "/etc/systemd/system/$unit" 644
+  done
   run systemctl daemon-reload
-  run systemctl enable vivo-gateway.service
+  run systemctl enable vivo-gateway.service vivo-health.service vivo-disk-watch.timer
   run "$INSTALL_DIR/bin/vivo-compose" pull
   run systemctl restart vivo-gateway.service
+  run systemctl restart vivo-health.service
+  run systemctl start vivo-disk-watch.timer
   (( DRY_RUN )) || "$INSTALL_DIR/bin/vivo-compose" ps
 }
 

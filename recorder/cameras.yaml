@@ -10,7 +10,16 @@
 # them for this development environment. Paths, model and firmware come from tools/onvif_probe.py.
 
 site:
-  record_days: 7               # continuous main-stream retention (M9 tunes this)
+  record_days: 7               # main-stream retention in days (M9)
+  substream_days: 3            # local substream segments for the cloud uploader (M9; proposal, Haris to confirm)
+  export_days: 7               # Frigate exports made through the API are deleted after this (M8)
+  disk_limit_percent: 90       # safe limit on the recording disk: oldest footage is deleted above it (M8, M9)
+  disk_target_percent: 85      # ... until use is back down to this
+  # Main-stream upload for the cloud uploader (Option C, docs/main-upload.md). Each finished Frigate
+  # segment of these cameras gets a second name (a hard link, no extra space) in recordings/main/;
+  # the name is removed once the uploader's index lists it as verified. Empty: off.
+  main_upload_cameras: []
+  main_upload_index: ""        # the uploader's index file, relative to the recording disk (from Haris)
   # Intel QSV for H.265: these cameras' H.265 trips ffmpeg's own HEVC parser ("Error constructing
   # the frame RPS"), which makes VAAPI decoding crash; QSV decodes it cleanly (docs/findings.md F9).
   # If the cameras are switched to H.264, use preset-intel-qsv-h264 (or preset-vaapi).
@@ -25,8 +34,12 @@ cameras:
     name: VIVO-CAM-01
     host: 192.168.30.201
     port: 554
-    main_path: /media/live/1/1  # H.264 2880x1620 25 fps 6000 kbps, GOP 100 (ONVIF profile 0001)
-    sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
+    main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
+    # Substream switched to H.264 for live view (Block C, M15; tools/onvif_encoder.py), the first camera:
+    # H.264 Main 640x360 15 fps (Baseline was asked; the camera keeps Main), a keyframe every 15 frames,
+    # at most 512 kbps (profile 0002). Live on the reference gateway since 2026-11-24 12:21 UTC.
+    sub_path: /media/live/1/2
+    hwaccel: preset-intel-qsv-h264   # its substream is H.264; the site default decodes H.265
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
     model: "A_ONVIF_CAMERA N501"
@@ -37,7 +50,7 @@ cameras:
     name: VIVO-CAM-02
     host: 192.168.30.202
     port: 554
-    main_path: /media/live/1/1  # H.264 2880x1620 25 fps 6000 kbps, GOP 100 (ONVIF profile 0001)
+    main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
     sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
@@ -49,7 +62,7 @@ cameras:
     name: VIVO-CAM-03
     host: 192.168.30.203
     port: 554
-    main_path: /media/live/1/1  # H.264 2880x1620 25 fps 6000 kbps, GOP 100 (ONVIF profile 0001)
+    main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
     sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
@@ -61,7 +74,7 @@ cameras:
     name: VIVO-CAM-04
     host: 192.168.30.204
     port: 554
-    main_path: /media/live/1/1  # H.264 2880x1620 25 fps 6000 kbps, GOP 100 (ONVIF profile 0001)
+    main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
     sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
@@ -73,7 +86,7 @@ cameras:
     name: VIVO-CAM-05
     host: 192.168.30.205
     port: 554
-    main_path: /media/live/1/1  # H.264 2880x1620 25 fps 6000 kbps, GOP 100 (ONVIF profile 0001)
+    main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
     sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
@@ -85,7 +98,7 @@ cameras:
     name: VIVO-CAM-06
     host: 192.168.30.206
     port: 554
-    main_path: /media/live/1/1  # H.264 2880x1620 25 fps 6000 kbps, GOP 100 (ONVIF profile 0001)
+    main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
     sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
@@ -97,7 +110,7 @@ cameras:
     name: VIVO-CAM-07
     host: 192.168.30.207
     port: 554
-    main_path: /media/live/1/1  # H.264 2880x1620 25 fps 6000 kbps, GOP 100 (ONVIF profile 0001)
+    main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
     sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
@@ -109,7 +122,7 @@ cameras:
     name: VIVO-CAM-08
     host: 192.168.30.208
     port: 554
-    main_path: /media/live/1/1  # H.264 2880x1620 25 fps 6000 kbps, GOP 100 (ONVIF profile 0001)
+    main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
     sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
@@ -121,7 +134,7 @@ cameras:
     name: VIVO-CAM-09
     host: 192.168.30.209
     port: 554
-    main_path: /media/live/1/1  # H.264 2880x1620 25 fps 6000 kbps, GOP 100 (ONVIF profile 0001)
+    main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
     sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
@@ -133,7 +146,7 @@ cameras:
     name: VIVO-CAM-10
     host: 192.168.30.210
     port: 554
-    main_path: /media/live/1/1  # H.264 2880x1620 25 fps 6000 kbps, GOP 100 (ONVIF profile 0001)
+    main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
     sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
