@@ -106,13 +106,13 @@ A 7-day outage is calculated, not tested: about 100,800 files (about 210 GB) wai
 
 **What the gateway must keep.** The substream must stay on the disk for the outage plus the catch-up: 7 days plus about 21 hours is under 8 days. With 3 days, about 4 days of a 7-day outage (57,600 files, about 119 GB) would be deleted by the gateway's retention before it could be uploaded.
 
-| Substream kept | Substream on disk | Whole disk used (1,306 GB), main stream kept 7 days |
-| --- | --- | --- |
-| 3 days (today) | about 90 GB | about 309 GB (24 %) |
-| 7 days | about 209 GB | about 429 GB (33 %) |
-| 8 days | about 239 GB | about 459 GB (35 %) |
+| Substream kept | Substream on disk |
+| --- | --- |
+| 3 days (today) | about 90 GB |
+| 7 days | about 209 GB |
+| 8 days | about 239 GB |
 
-The substream size is measured (29.82 GB a day). The disk size and the main stream (31.5 GB a day) are from Izzatullokh's 29 Nov report. Retention itself belongs to M9.
+The substream size is measured (29.82 GB a day). How the disk is split between main stream and substream retention is decided in M9 with Simon.
 
 **Assumptions.** The uploader keeps the measured speed (about 27 Mbit/s) and the site line keeps that much free. The volume stays at 29.82 GB a day (2.76 Mbit/s). If the volume changes, for example with the main stream, the same method applies: catch-up time = outage length x data rate / (upload speed - data rate), and it must be measured again.
 
@@ -131,7 +131,7 @@ These points show what the tests do and do not prove.
 
 ## 7. Recommendations
 
-Recommended retention for the substream on the gateway (M9): **8 days.** It covers a 7-day outage plus the catch-up of about 21 hours, and it uses about 35 % of the disk with today's main-stream setting. With the current 3 days, about 4 days of a 7-day outage would be lost.
+Recommended retention for the substream on the gateway (M9): **8 days.** It covers a 7-day outage plus the catch-up of about 21 hours (about 239 GB of substream). How the disk is split between main stream and substream retention is decided in M9 with Simon. With the current 3 days, about 4 days of a 7-day outage would be lost.
 
 - **Keep the uploader settings** `workers = 2` and no speed limit. The uploader used about a quarter of the site line and clears a 7-day outage in about 20 to 21 hours. Test more workers only if a bigger stream needs it.
 - **Keep `backoff_max = 300` s.** Lower it only if a shorter catch-up after short cuts is wanted. The price is more retries during an outage.

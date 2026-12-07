@@ -9,7 +9,7 @@ M19 meets its written scope: the final check on 5 December 2026 passed 7 of 7 ch
 - 171,187 uploaded segments were checked. Every checksum matches the local file (size, ETag and SHA-256), and every segment has a correct index record.
 - All 43,219 finished segments still on the gateway disk are uploaded. None is stuck, pending or in conflict.
 - The 24-hour run of 26 to 27 November uploaded 14,400 files (29.82 GB) with no restart of the uploader.
-- Measured at 10 cameras: 2.76 Mbit/s average upload in the 24-hour run (2.97 Mbit/s over the whole run, which includes the first backlog), CPU average 3.3 % of one core (maximum 16.3 %), memory at most 96 MB.
+- Measured at 10 cameras, 24-hour run: 2.76 Mbit/s average upload, CPU average 2.3 % of one core (maximum 14.4 %), memory at most 76 MB. Whole run of about 9 days, which includes the first backlog: 2.97 Mbit/s, CPU average 3.3 % (maximum 16.3 %), memory at most 96 MB.
 - Section 7 states exactly what the checks cover and what they do not. Vivo repeats the test for acceptance (section 8).
 
 The interrupted-upload tests (internet cuts, reboots, process kills, storage errors) and the catch-up time are in the separate M20 report.
@@ -122,7 +122,7 @@ M19 is ready for Vivo's repeat test. Nothing in the written scope is open on the
 **Recommendations**
 
 - Keep `workers = 2` and `backoff_max = 300`. Keep the upload speed limit at 0 unless Vivo wants to keep part of the site line free. A limit below the live data rate (about 3 Mbit/s for the 10-camera substream) means the uploader can never catch up after an outage.
-- Keep substream retention on the gateway at 8 days (the reason is in the M20 report, section 7).
+- 8 days of substream on the gateway are needed to cover a 7-day outage; it keeps 3 days today (the reason is in the M20 report, section 7).
 - Never change the key prefix `dev-gateway-01` on a running gateway: everything would be uploaded again.
 - Run the checker again after any change to the recorder's file names or folders or to the camera streams.
 - To look at the uploader at any time, the `status` and `gaps` commands of `segment_uploader` show the queue and any missing segment.
