@@ -13,7 +13,9 @@ recorder's retention (M9).
 - **M20, interrupted upload and recovery:** checksum check after every upload, gap report, 18 scripted
   recovery tests, measured catch-up time, retention recommendation for M9.
 
-Test results are in [`TEST_REPORT.md`](TEST_REPORT.md). The version history is in [`CHANGELOG.md`](CHANGELOG.md).
+Test results: [`TEST_REPORT.md`](TEST_REPORT.md) (PC test setup, October), [`docs/M19_TEST_REPORT.md`](docs/M19_TEST_REPORT.md)
+and [`docs/M20_TEST_REPORT.md`](docs/M20_TEST_REPORT.md) (reference gateway, November and December). The version
+history is in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## How it works
 
@@ -58,7 +60,7 @@ Everything for the gateway is in [`deploy/`](deploy/README.md): `compose.yaml`, 
 ```bash
 # one time
 sudo mkdir -p /var/lib/vivo-cloud
-cd /opt/vivo-cloud/uploader/deploy
+cd /opt/vivo-cloud/Gateway-NVR/cloud/uploader/deploy       # the cloud/uploader/deploy folder of the checkout (this path on the reference gateway)
 docker compose --profile setup run --rm init-data          # gives the state folder to the container user
 # secrets (endpoint, bucket, key prefix, keys) go in /etc/vivo/cloud.env, never in Git
 docker compose up -d --build                               # start (restart policy: unless-stopped)
@@ -87,6 +89,9 @@ even during a long scan. `gaps` is the M20 gap report. It sorts every segment th
 | **Waiting** | not uploaded, file still there, will be retried (a queue after an outage) | 0 |
 
 Uploaded segments are never gaps, even after the recorder removed the file. `--json` gives the full lists.
+
+To check a running uploader against the written scope (the M19 acceptance check), see
+[`deploy/README.md`](deploy/README.md#check-a-running-uploader-on-the-gateway).
 
 ## Try it on a PC (Docker Desktop + Git Bash)
 
@@ -233,8 +238,9 @@ segment_uploader/   the product (about 1,200 lines):
                     index.py (index record + sinks)  gaps.py (M20 gap report)  service.py (the logic)  __main__.py (CLI)
 deploy/             the gateway setup (compose.yaml, config.gateway.toml, cloud.env.example) and the PC test setup
                     (compose.test.yaml, test.sh); see deploy/README.md
-tools/              test tools, not run on the gateway: m19_acceptance.py, m20_recovery.py, m20_retention.py,
-                    fault_proxy.py, fake_recorder.py
+tools/              m19_acceptance.py (the M19 check: part of the image, also run on the gateway, see deploy/README.md);
+                    test tools for the PC test setup only, never on the live gateway: m20_recovery.py,
+                    m20_retention.py, fault_proxy.py, fake_recorder.py
 tests/              automated tests
 Dockerfile          image for the uploader (stage "runtime") and the tests (stage "test")
 run.sh, docker-compose.yml, docker/   the small local demo
@@ -243,10 +249,13 @@ config.example.toml   settings for a local run without Docker
 
 ## Open items and limits
 
-- **Not done yet:** the 24-hour acceptance run with 10 cameras on the real gateway with Backblaze B2 (needs the B2 bucket
-  and the filled `/etc/vivo/cloud.env`), and the CPU and upload rate measured there.
-- **Waiting for Vivo:** the agreed outage length and upload speed (the report assumes 2 days and shows 5 to 100 Mbps),
-  and how the index records reach the backend.
+- **Done on the reference gateway (Backblaze B2, 10 cameras):** the 24-hour run of 26 to 27 November 2026 (14,400
+  files, 29.82 GB; upload rate 2.76 Mbit/s average, CPU 2.3 % average, memory at most 76 MB) and a final check on
+  5 December 2026 over 214.9 hours: PASS 7 of 7. See [`docs/M19_TEST_REPORT.md`](docs/M19_TEST_REPORT.md) and
+  [`docs/M20_TEST_REPORT.md`](docs/M20_TEST_REPORT.md).
+- **Waiting for Vivo:** the catch-up time agreed before the start, confirmed in writing (the M20 report calculates 8 days
+  of substream retention for a 7-day outage), and how the index records reach the backend (today they are files; a
+  different sink can be added in `index.py`).
 - **Gateway checks:** Docker must start at boot for the restart policy to work after a reboot; recorder files must be readable by "other" (rootless Docker), and `/etc/vivo/cloud.env` must be
   readable by the `haris` user; see `deploy/README.md`.
 - One `PUT` per file (limit 5 GiB), no multipart; objects are not re-checked later; a `conflict` or `missing` segment (listed by `gaps` as stuck) needs a

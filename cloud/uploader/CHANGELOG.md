@@ -2,6 +2,16 @@
 
 ## Unreleased (M19 and M20 work, built on the technical evaluation uploader)
 
+### Documentation (7 December)
+- **Test reports of the reference gateway:** `docs/M19_TEST_REPORT.md` and `docs/M20_TEST_REPORT.md`.
+- **M19 check on the gateway:** `deploy/README.md` now has the steps (snapshot, report with `--grace`, `--strict`,
+  `--deep`) that were used for the run of 26 November to 5 December.
+- **Install path:** the folder of the reference gateway is `/opt/vivo-cloud/Gateway-NVR/cloud/uploader/deploy`; corrected in
+  `README.md`, `deploy/README.md` and the comment in `deploy/compose.yaml`.
+- **Stale text replaced:** the "not done yet" and "waiting for Vivo" items in `README.md`, the "not tried on the gateway"
+  sentence in `deploy/README.md`, and a pointer at the top of `TEST_REPORT.md`.
+- The uploader code is not changed.
+
 ### Repository cleanup, REPO-A (4 December)
 - **No fixed MinIO login in Git.** `run.sh` now makes a random throw-away login on its first run and keeps it in `.demo-login.env` (ignored by Git and Docker). `./run.sh clean` deletes it. `docker-compose.yml`, `docker/config.docker.toml`, `config.example.toml` and `tests/test_minio_integration.py` no longer contain `minioadmin`. The real-MinIO tests are skipped when no login is given.
 - Checked on the PC: `./run.sh test` 157 passed (the 3 real-MinIO tests included) and `./run.sh demo` PASS (82 uploaded = 82 in the bucket). The uploader code and `deploy/` are not changed, so the gateway needs no rebuild.

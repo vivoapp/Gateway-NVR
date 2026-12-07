@@ -1,5 +1,9 @@
 # Test report: M19 archive upload queue and M20 interrupted upload and recovery
 
+> **Superseded for the gateway results** by [`docs/M19_TEST_REPORT.md`](docs/M19_TEST_REPORT.md) and
+> [`docs/M20_TEST_REPORT.md`](docs/M20_TEST_REPORT.md) (December 2026). This file keeps the PC results of October;
+> where it says the gateway run is not done, the two reports above show that it is.
+
 Status on 29 October 2026. Everything below was run on a PC (Docker Desktop, MinIO as the storage, 10 simulated
 cameras). **Not yet run: the 24-hour acceptance run on the real gateway with Backblaze B2.** That run needs the B2
 bucket and the filled `/etc/vivo/cloud.env`; see "Still to do" at the end.

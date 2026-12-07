@@ -1,4 +1,5 @@
-# The uploader on the gateway (M19 + M20). Installed at /opt/vivo-cloud/uploader, run by the
+# The uploader on the gateway (M19 + M20). Run from the cloud/uploader/deploy folder of the checkout
+# (/opt/vivo-cloud/Gateway-NVR on the reference gateway), run by the
 # `haris` user's rootless Docker. Secrets are not here: they come from /etc/vivo/cloud.env.
 #
 #   one-time:  docker compose --profile setup run --rm init-data
