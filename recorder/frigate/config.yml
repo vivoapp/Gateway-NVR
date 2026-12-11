@@ -32,7 +32,7 @@ detect:
 record:
   enabled: true
   continuous:
-    days: 7
+    days: 4
   motion:
     days: 0
 cameras:
