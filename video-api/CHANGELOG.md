@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **72-hour test script** (`tests/soak72.py`, the two fixes Simon asked for on Dec 4): memory is the
+  program memory (cgroup "anon"), without Linux's file cache, which grows with recording and is not a
+  leak; the old measure is still logged as `mem_with_cache`. A reboot is found by the Linux boot ID
+  (the old rule missed a reboot shorter than 3 minutes) and counts as planned when the gateway started
+  within 15 minutes of `--planned-reboot-hours` (36 by default). Other reboots and pauses of the test
+  are listed in the report but excuse no recording gap. Unit tests in `tests/unit/test_soak.py`.
+- **M15 remote test** (Dec 7, through Vivo's AWS test server): through TURN median 2.26 s from a Mac
+  at home and 2.61 s from an iPhone on LTE, 10 of 10 each; revocation 1.21 s and 1.15 s. Test page
+  (`web/player.html`) fixes for iPhone browsers (findings F12): `play()` when a stream arrives, the
+  video unlocked during the tap and kept on screen, no second run while one is going. Each attempt now
+  logs where its time went (session, ICE, first bytes, first decoded and shown frame) and the receive
+  stats (loss, resend and keyframe requests, round trip, transport to TURN); `tests/m15_live.mjs`
+  prints them. Findings F13 (packet loss on a viewer's path).
 - **H.265 playback check** (cloud recording Option C): `web/h265-check/index.html` plays a generated
   H.265 clip with the production main-stream settings (2560x1440, 15 fps, keyframe every 4 s,
   2 Mbit/s; MP4 tagged hvc1, faststart) as a plain video and through Media Source Extensions, with an

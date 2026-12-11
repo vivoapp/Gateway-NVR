@@ -16,9 +16,12 @@
   input[type=text] { width: 230px; } input.short { width: 70px; }
   button { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 7px 12px; margin: 0 6px 6px 0; cursor: pointer; }
   video { width: 100%; max-height: 420px; background: #000; border-radius: 8px; }
+  /* The video stays in view while the results scroll: iPhone Safari pauses a muted video that leaves the screen. */
+  .vcard { position: sticky; top: 0; z-index: 2; }
+  @media (max-width: 700px) { video { max-height: 28vh; } }
   table { border-collapse: collapse; width: 100%; font-size: 14px; }
   td, th { border-bottom: 1px solid var(--line); padding: 5px 6px; text-align: left; }
-  #log { font: 12px/1.4 Menlo, monospace; white-space: pre-wrap; max-height: 220px; overflow: auto; color: var(--muted); }
+  #log { font: 12px/1.4 Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 480px; overflow: auto; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -37,7 +40,7 @@
       <button id="bRevoke">Revocation test</button><button id="bPlay">Playback last 10 min</button>
     </div>
   </div>
-  <div class="card"><video id="v" muted playsinline autoplay controls></video></div>
+  <div class="card vcard"><video id="v" muted playsinline autoplay controls></video></div>
   <div class="card"><table id="res"><thead><tr><th>#</th><th>First frame</th><th>Path</th><th>Notes</th></tr></thead><tbody></tbody></table>
     <p id="sum"></p></div>
   <div class="card"><div id="log"></div></div>
@@ -54,6 +57,11 @@ $("relay").checked = q.get("relay") === "1";
 if (q.get("n")) $("n").value = q.get("n");
 window.results = []; window.done = false; window.revoke = null;
 const log = (m) => { $("log").textContent += `${new Date().toISOString().slice(11, 23)} ${m}\n`; console.log(m); };
+// iPhone Safari can leave a live video paused despite autoplay and muted: start it explicitly, and
+// unlock the element during the user's tap so its later play() calls are allowed.
+const playNow = (v) => { v.muted = true; const p = v.play(); if (p) p.catch((e) => log(`play() refused: ${e.name}`)); };
+const unlock = () => { const v = $("v"); v.muted = true; const p = v.play(); if (p) p.catch(() => {}); };
+let running = false;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const api = () => $("api").value.replace(/\/$/, "");
 
@@ -88,14 +96,42 @@ function firstFrame(video, t0, timeout = 15000) {
   });
 }
 
+// The video receive stats and the ICE pair in use. Safari does not always mark the pair "nominated",
+// so the transport's selected pair comes first, then a nominated one, then the busiest that succeeded.
+async function videoStats(pc) {
+  const out = {}; let stats;
+  try { stats = await pc.getStats(); } catch { return out; }
+  let pairId = null; const pairs = [];
+  stats.forEach((s) => {
+    if (s.type === "inbound-rtp" && s.kind === "video") out.in = s;
+    if (s.type === "transport" && s.selectedCandidatePairId) pairId = s.selectedCandidatePairId;
+    if (s.type === "candidate-pair" && s.state === "succeeded") pairs.push(s);
+  });
+  const pair = (pairId && stats.get(pairId)) || pairs.find((p) => p.nominated)
+    || pairs.sort((x, y) => (y.bytesReceived || 0) - (x.bytesReceived || 0))[0];
+  if (pair) { out.pair = pair; out.local = stats.get(pair.localCandidateId); out.remote = stats.get(pair.remoteCandidateId); }
+  return out;
+}
+
+// local type/transport to the TURN server (or the network protocol) -> remote type address:port
 async function pathOf(pc) {
-  const stats = await pc.getStats();
-  let pair = null; const cands = {};
-  stats.forEach((s) => { if (s.type === "candidate-pair" && s.nominated && s.state === "succeeded") pair = s;
-                         if (s.type === "remote-candidate" || s.type === "local-candidate") cands[s.id] = s; });
-  if (!pair) return "?";
-  const l = cands[pair.localCandidateId], r = cands[pair.remoteCandidateId];
-  return `${l?.candidateType}/${l?.protocol} -> ${r?.candidateType} ${r?.address}:${r?.port}`;
+  const { local: l, remote: r } = await videoStats(pc);
+  if (!l) return "?";
+  return `${l.candidateType}/${l.relayProtocol || l.protocol} -> ${r?.candidateType} ${r?.address ?? ""}:${r?.port}`;
+}
+
+const onScreen = (el) => { const b = el.getBoundingClientRect(); return b.bottom > 0 && b.top < innerHeight; };
+
+// Where the time went in one attempt, in seconds from the start: s session created, g ICE gathered,
+// a answer applied, t track, i ICE connected, b first video bytes, d first frame decoded, p element playing,
+// f first frame shown; then the receive counters, the transport to TURN, and the element's state.
+function diagLine(marks, st, v) {
+  const s = st.in || {}, n = (x) => x ?? "-";
+  const times = Object.entries(marks).sort((x, y) => x[1] - y[1]).map(([k, ms]) => `${k}${(ms / 1000).toFixed(1)}`).join(" ");
+  const rtt = st.pair?.currentRoundTripTime != null ? `${Math.round(st.pair.currentRoundTripTime * 1000)}ms` : "-";
+  return `${times} | rx ${n(s.packetsReceived)} lost ${n(s.packetsLost)} nack ${n(s.nackCount)} pli ${n(s.pliCount)}`
+    + ` kf ${n(s.keyFramesDecoded)} dec ${n(s.framesDecoded)} | ${st.local?.relayProtocol || st.local?.protocol || "?"} rtt ${rtt}`
+    + ` | ${v.paused ? "paused" : "playing"} rs${v.readyState} ${document.visibilityState} ${onScreen(v) ? "on-screen" : "off-screen"}`;
 }
 
 async function startLive() {
@@ -103,24 +139,42 @@ async function startLive() {
   const cam = $("cam").value, stream = $("stream").value, relay = $("relay").checked;
   const g = await grant(cam, "live");
   const t0 = performance.now();
+  const marks = {}, mark = (k) => { if (!(k in marks)) marks[k] = Math.round(performance.now() - t0); };
   const session = await call("POST", `/v1/cameras/${cam}/live`, g, { stream });
+  mark("s");
   const pc = new RTCPeerConnection({ iceServers: session.ice_servers.map((s) => ({ urls: s.urls, username: s.username || undefined, credential: s.credential || undefined })),
                                      iceTransportPolicy: relay ? "relay" : "all" });
   pc.addTransceiver("video", { direction: "recvonly" });
   pc.addTransceiver("audio", { direction: "recvonly" });
+  pc.addEventListener("iceconnectionstatechange", () => ["connected", "completed"].includes(pc.iceConnectionState) && mark("i"));
   const v = $("v");
-  pc.ontrack = (e) => { if (e.track.kind === "video") v.srcObject = new MediaStream([e.track]); };
+  v.addEventListener("playing", () => mark("p"), { once: true });
+  pc.ontrack = (e) => { if (e.track.kind === "video") { mark("t"); v.srcObject = new MediaStream([e.track]); playNow(v); } };
   await pc.setLocalDescription(await pc.createOffer());
   await new Promise((r) => { if (pc.iceGatheringState === "complete") r(); pc.addEventListener("icegatheringstatechange", () => pc.iceGatheringState === "complete" && r()); setTimeout(r, relay ? 3000 : 1500); });
+  mark("g");
   const ans = await call("POST", `/v1/live/${session.session_id}/offer`, g, { sdp: pc.localDescription.sdp });
   await pc.setRemoteDescription({ type: "answer", sdp: ans.sdp });
+  mark("a");
   const renewTimer = setInterval(async () => {
     try { await call("POST", `/v1/live/${session.session_id}/renew`, await grant(cam, "live")); }
     catch (e) { log(`renew refused: ${e.message}`); }
   }, session.renew_after_seconds * 1000);
   cur = { session, pc, renewTimer, cam };
+  let polling = true;
+  (async () => {
+    while (polling) {
+      const s = (await videoStats(pc)).in;
+      if (s?.bytesReceived > 0) mark("b");
+      if (s?.framesDecoded > 0) mark("d");
+      await sleep(100);
+    }
+  })();
   const ff = await firstFrame(v, t0);
-  return { ms: ff, session, pc, path: ff !== null ? await pathOf(pc) : "no video" };
+  polling = false;
+  if (ff !== null) marks.f = Math.round(ff);
+  const diag = diagLine(marks, await videoStats(pc), v);
+  return { ms: ff, session, pc, path: ff !== null ? await pathOf(pc) : "no video", diag };
 }
 
 function addRow(i, ms, path, note) {
@@ -136,8 +190,9 @@ async function runAttempts() {
   for (let i = 1; i <= n; i++) {
     let r;
     try { r = await startLive(); } catch (e) { r = { ms: null, path: "error", note: e.message }; }
-    window.results.push({ attempt: i, first_frame_ms: r.ms === null ? null : Math.round(r.ms), path: r.path, note: r.note || "" });
+    window.results.push({ attempt: i, first_frame_ms: r.ms === null ? null : Math.round(r.ms), path: r.path, note: r.note || "", diag: r.diag || "" });
     addRow(i, r.ms, r.path, r.note);
+    if (r.diag) log(`#${i} ${r.diag}`);
     await sleep(1500);
     await stopLive();
     await sleep(800);
@@ -203,7 +258,7 @@ async function loadTest(plan, seconds = 600) {
         const s = await call("POST", `/v1/cameras/${cam}/live`, g, { stream: "sub" });
         const pc = new RTCPeerConnection({ iceServers: s.ice_servers.map((x) => ({ urls: x.urls, username: x.username || undefined, credential: x.credential || undefined })) });
         pc.addTransceiver("video", { direction: "recvonly" });
-        pc.ontrack = (e) => { v.srcObject = new MediaStream([e.track]); };
+        pc.ontrack = (e) => { v.srcObject = new MediaStream([e.track]); playNow(v); };
         await pc.setLocalDescription(await pc.createOffer());
         await new Promise((r) => { if (pc.iceGatheringState === "complete") r(); pc.addEventListener("icegatheringstatechange", () => pc.iceGatheringState === "complete" && r()); setTimeout(r, 1500); });
         const a = await call("POST", `/v1/live/${s.session_id}/offer`, g, { sdp: pc.localDescription.sdp });
@@ -275,10 +330,13 @@ async function playbackTest(minutes = 1440, seeks = 20, starts = 5) {
   return { firsts, start: pb.start, end: pb.end, duration_s: duration, seeks: out };
 }
 
-$("bLive").onclick = () => startLive().then((r) => addRow("live", r.ms, r.path)).catch((e) => log(e.message));
+$("bLive").onclick = () => { unlock(); startLive().then((r) => { addRow("live", r.ms, r.path); log(`live ${r.diag}`); }).catch((e) => log(e.message)); };
 $("bStop").onclick = () => stopLive();
-$("bRun").onclick = () => runAttempts();
-$("bRevoke").onclick = () => revocationTest().catch((e) => log(e.message));
+$("bRun").onclick = () => {
+  if (running) { log("a run is already going; wait for it to finish"); return; }
+  unlock(); running = true; runAttempts().finally(() => { running = false; });
+};
+$("bRevoke").onclick = () => { unlock(); revocationTest().catch((e) => log(e.message)); };
 $("bPlay").onclick = () => playback().catch((e) => log(e.message));
 window.vivo = { runAttempts, revocationTest, playback, playbackTest, loadTest, startLive, stopLive };
 </script>

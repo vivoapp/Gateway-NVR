@@ -3,7 +3,7 @@
 | # | Limitation | Effect | Where |
 |---|---|---|---|
 | 1 | The main stream is H.265 | Over WebRTC and HLS it plays only where the browser or phone has H.265 support (Chrome 136 and later, Safari 18 and later, with hardware decoding); others get `codec_unsupported` and use the substream | M15, M16 |
-| 2 | The substream on the gateway is still H.265 until the camera switch | Live view on phones needs the H.264 substream; the switch is measured on one camera first and agreed with Simon and Haris (its upload cost) | M15 |
+| 2 | iPhone browsers start a live video only from a tap | The app must start the video from the user's tap and call `play()` when the stream arrives, and iOS pauses a muted video that leaves the screen (findings F12) | M15 |
 | 3 | Sessions are kept in memory | An API restart ends open live views and playbacks; clients start new ones (the player retries) | M15, M16 |
 | 4 | The cut uses two fields of go2rtc's viewer list (`remote_addr`, `user_agent`) | A go2rtc upgrade must re-run the revocation test (`tests/m15_live.mjs`) | M15, ADR 0002 |
 | 5 | The cut needs Linux iptables | It runs on the gateway only; on a workstation it is unit tested | M15 |
@@ -17,9 +17,12 @@
 | 13 | Playback far from the site starts slower | Each start and seek is a few requests in a row, so a viewer with a long round trip waits longer: over a 340 ms link, about 3 s to the first picture and up to 2.6 s per seek (findings F10) | M16 |
 | 14 | A playback over more than an hour has a break marker at each clock hour | The player must support HLS discontinuities; hls.js does (tested), as do the native players on Apple devices | M16 |
 | 15 | The first 24-hour playback after an hour changes builds its new parts | About 2 s more for the first viewer; later ones use the kept parts (findings F8) | M16 |
+| 16 | Heavy packet loss on the viewer's path delays the first picture | A picture starts only from a whole keyframe (one per second on the substream); with more than half of the packets lost, a phone waited 11 to 16 s (findings F13) | M15 |
 
 ## What was not tested on the gateway yet
 
-M15 live view (the building-network test, the 10-camera load test and the remote tests), the H.264
-substream switch, and the 72-hour test; see block-c-3-results.md. M14, M16, M17 and M18 passed on the
-reference N150 on Nov 22 and 23.
+The direct remote path without TURN (no port is forwarded on the office router, Vivo's decision on
+Dec 7, so it is tested through the NAT from a home connection), and the
+building-network first-frame test from a laptop in the building (the same test over the VPN, a harder
+case, passed). Everything else in M14 to M18 passed on the reference N150; see the block-c results
+pages.
