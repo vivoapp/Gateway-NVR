@@ -18,7 +18,7 @@ site:
   # Main-stream upload for the cloud uploader (Option C, docs/main-upload.md). Each finished Frigate
   # segment of these cameras gets a second name (a hard link, no extra space) in recordings/main/;
   # the name is removed once the uploader's index lists it as verified. Empty: off.
-  main_upload_cameras: [cam01]   # Dec 7, 2026: cam01 only, until Vivo decides on all 10
+  main_upload_cameras: [cam01, cam02, cam03, cam04, cam05, cam06, cam07, cam08, cam09, cam10]   # cam01 since Dec 7, 2026; all 10 since Dec 14, 2026 (approved by Simon via Jorge, Dec 11)
   main_upload_index: cloud-main/index   # the uploader's index folder (one .jsonl file per day) or index file,
                                # relative to the recording disk, e.g. cloud-main/index (from Haris)
   # Intel QSV for H.265: these cameras' H.265 trips ffmpeg's own HEVC parser ("Error constructing
@@ -52,7 +52,7 @@ cameras:
     host: 192.168.30.202
     port: 554
     main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
-    sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
+    sub_path: /media/live/1/2   # H.264 640x360 15 fps (profile 0002), measured 220 to 325 kbps on 2026-12-11
     hwaccel: preset-intel-qsv-h264   # substream switched to H.264 on Nov 26 for the all-camera test
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
@@ -65,7 +65,7 @@ cameras:
     host: 192.168.30.203
     port: 554
     main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
-    sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
+    sub_path: /media/live/1/2   # H.264 640x360 15 fps (profile 0002), measured 220 to 325 kbps on 2026-12-11
     hwaccel: preset-intel-qsv-h264   # substream switched to H.264 on Nov 26 for the all-camera test
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
@@ -78,7 +78,7 @@ cameras:
     host: 192.168.30.204
     port: 554
     main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
-    sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
+    sub_path: /media/live/1/2   # H.264 640x360 15 fps (profile 0002), measured 220 to 325 kbps on 2026-12-11
     hwaccel: preset-intel-qsv-h264   # substream switched to H.264 on Nov 26 for the all-camera test
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
@@ -91,7 +91,7 @@ cameras:
     host: 192.168.30.205
     port: 554
     main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
-    sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
+    sub_path: /media/live/1/2   # H.264 640x360 15 fps (profile 0002), measured 220 to 325 kbps on 2026-12-11
     hwaccel: preset-intel-qsv-h264   # substream switched to H.264 on Nov 26 for the all-camera test
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
@@ -104,7 +104,7 @@ cameras:
     host: 192.168.30.206
     port: 554
     main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
-    sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
+    sub_path: /media/live/1/2   # H.264 640x360 15 fps (profile 0002), measured 220 to 325 kbps on 2026-12-11
     hwaccel: preset-intel-qsv-h264   # substream switched to H.264 on Nov 26 for the all-camera test
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
@@ -117,7 +117,7 @@ cameras:
     host: 192.168.30.207
     port: 554
     main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
-    sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
+    sub_path: /media/live/1/2   # H.264 640x360 15 fps (profile 0002), measured 220 to 325 kbps on 2026-12-11
     hwaccel: preset-intel-qsv-h264   # substream switched to H.264 on Nov 26 for the all-camera test
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
@@ -130,7 +130,7 @@ cameras:
     host: 192.168.30.208
     port: 554
     main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
-    sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
+    sub_path: /media/live/1/2   # H.264 640x360 15 fps (profile 0002), measured 220 to 325 kbps on 2026-12-11
     hwaccel: preset-intel-qsv-h264   # substream switched to H.264 on Nov 26 for the all-camera test
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
@@ -143,7 +143,7 @@ cameras:
     host: 192.168.30.209
     port: 554
     main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
-    sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
+    sub_path: /media/live/1/2   # H.264 640x360 15 fps (profile 0002), measured 220 to 325 kbps on 2026-12-11
     hwaccel: preset-intel-qsv-h264   # substream switched to H.264 on Nov 26 for the all-camera test
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
@@ -156,7 +156,7 @@ cameras:
     host: 192.168.30.210
     port: 554
     main_path: /media/live/1/1  # H.265 2560x1440 15 fps 2048 kbps CBR, GOP 60 (ONVIF profile 0001), since 2026-12-04
-    sub_path: /media/live/1/2   # H.264 640x360 25 fps 500 kbps (profile 0002)
+    sub_path: /media/live/1/2   # H.264 640x360 15 fps (profile 0002), measured 220 to 325 kbps on 2026-12-11
     hwaccel: preset-intel-qsv-h264   # substream switched to H.264 on Nov 26 for the all-camera test
     credentials: VIVOCAM       # -> VIVOCAM_USER / VIVOCAM_PASSWORD
     audio: aac                 # camera sends G.711 8 kHz, so transcode to AAC for MP4
