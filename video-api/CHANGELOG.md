@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **M15 direct remote path** (Dec 14, through Vivo's AWS test server, no port forward on the office
+  router, `WEBRTC_PUBLIC` off): a Mac on a home connection with TURN allowed but not forced connected
+  directly 10 of 10, median 2.05 s; revocation 1.34 s. The gateway's capture shows the video going from
+  UDP 8555 straight to the viewer. Test server `Caddyfile`: `basicauth`, which Caddy 2.6 (Ubuntu
+  24.04) understands.
 - **72-hour test script** (`tests/soak72.py`, the two fixes Simon asked for on Dec 4): memory is the
   program memory (cgroup "anon"), without Linux's file cache, which grows with recording and is not a
   leak; the old measure is still logged as `mem_with_cache`. A reboot is found by the Linux boot ID

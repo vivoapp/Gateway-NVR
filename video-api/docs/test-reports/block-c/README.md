@@ -27,6 +27,13 @@ pictures or grants.
 | m15-live-remote-phone-lte-20261207.md | M15 from an iPhone on LTE: through TURN median 2.61 s, 10 of 10; revocation 1.15 s; without forcing TURN 2.67 s; the earlier runs and findings F12 and F13 |
 | m15-turn-mac-20261207T102702Z-paths.md, m15-phone-20261207T103733Z-paths.md, m15-phone2-20261207T104726Z-paths.md, m15-phone3-20261207T110156Z-paths.md | Summaries of the gateway's packet captures: every remote session went through the TURN server (the captures themselves are in the milestone ZIP) |
 
+## Remote, direct path without a port forward (Dec 14)
+
+| File | What it is |
+|---|---|
+| m15-live-remote-mac-home-direct-20261214T115913.md | M15 from a Mac on a home connection in Korea, TURN allowed but not forced: 10 of 10 direct to the office's public address on UDP 8555, median 2.05 s; revocation 1.34 s |
+| m15-direct-20261214T115532Z-paths.md | Summary of the gateway's packet capture: all 11 sessions went from the gateway's UDP 8555 straight to the viewer, none through the TURN server. The viewer's address is replaced by "viewer (home)"; the capture itself stays with the tester |
+
 ## On the workstation lab (Nov 8): Frigate 0.18.0 and go2rtc 1.9.14 with four fake cameras
 
 | File | What it is |

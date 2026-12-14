@@ -21,8 +21,6 @@
 
 ## What was not tested on the gateway yet
 
-The direct remote path without TURN (no port is forwarded on the office router, Vivo's decision on
-Dec 7, so it is tested through the NAT from a home connection), and the
-building-network first-frame test from a laptop in the building (the same test over the VPN, a harder
+The building-network first-frame test from a laptop in the building (the same test over the VPN, a harder
 case, passed). Everything else in M14 to M18 passed on the reference N150; see the block-c results
 pages.
