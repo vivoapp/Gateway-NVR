@@ -4,7 +4,7 @@
 
 | Footage | Kept | Done by |
 |---|---|---|
-| Main stream | 7 days (`record_days`) | Frigate (`record.continuous.days`) |
+| Main stream | 4 days (`record_days`; 7 until Dec 8, 2026, see below) | Frigate (`record.continuous.days`) |
 | Substream segments | 3 days (`substream_days`), long enough for the uploader to catch up after a weekend outage | `storage` service: segments whose start time is older |
 | Exports | 7 days (`export_days`) | `storage` service, through Frigate's API |
 
@@ -16,9 +16,14 @@ How many days fit depends on what the cameras see (variable bitrate, docs/findin
 `sudo vivo-disk` shows the days stored and, from the rate so far, how many days fit under the
 safe limit.
 
+On Dec 8, 2026 the main stream went from 7 to 4 days on the reference gateway. Since Dec 4 the
+cameras send the production main stream (2560x1440 H.265, 15 fps, 2 Mbit/s constant bitrate),
+about 216 GB a day for 10 cameras, so 7 days would not fit under the safe limit on the 1.3 TB
+recording disk. With 4 days the disk went from 84% to 77%.
+
 ## Early deletion
 
-With the main stream kept 7 days and the substream 3 days, the oldest-first rule cuts the main
+With the main stream kept 4 days and the substream 3 days, the oldest-first rule cuts the main
 stream back to the last 3 days before it touches any substream segment, so the substream is
 deleted early only when the disk is much fuller than planned. If it happens, the cloud uploader
 may not have those segments yet, so the `storage` service lists each one:
