@@ -1,4 +1,4 @@
-# Second uploader instance: cam01 main stream (test). Only the key prefix differs.
+# Second uploader instance: main stream, all 10 cameras (production since 14 Dec). Only the key prefix differs from the substream uploader.
 services:
   uploader:
     environment:
