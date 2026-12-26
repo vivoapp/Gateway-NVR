@@ -1,0 +1,2 @@
+# The gateway already has this as the Ubuntu package python3-yaml, so nothing is installed there.
+PyYAML==6.0.5
