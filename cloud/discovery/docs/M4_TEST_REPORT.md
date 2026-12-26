@@ -4,8 +4,13 @@
 
 ## Summary
 
-51 of 51 automated tests pass on a PC (Windows 10, Python 3.13) against fake cameras over real HTTP and UDP. This does not
+51 of 51 automated tests pass on a PC, on Windows and on Linux, against fake cameras over real HTTP and UDP. This does not
 show that the tool reads the real test cameras correctly; that is part 2.
+
+| System | Python | Result |
+|---|---|---|
+| Windows 10 | 3.13 | 51 of 51 pass |
+| Ubuntu 24.04.5, x86_64 (Docker container on the PC) | 3.12.3 | 51 of 51 pass, none skipped |
 
 ## Written scope
 
@@ -20,7 +25,8 @@ show that the tool reads the real test cameras correctly; that is part 2.
 ## Not tested yet
 
 - Real cameras, and whether the N501 lists its Media2 service (if not, the address the recorder's tool uses is tried).
-- Linux: the gateway runs Ubuntu 24.04 with Python 3.12; the tests have run on Windows only.
+- The gateway itself. The Linux run was in a container, with PyYAML 6.0.5 from `requirements.txt`; the gateway uses
+  Ubuntu's own `python3-yaml` package.
 - Whether the gateway's firewall drops replies to multicast. The direct question is there for this case.
 
 ## Gateway run (to fill in)
