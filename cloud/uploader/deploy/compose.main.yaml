@@ -1,0 +1,5 @@
+# Second uploader instance: cam01 main stream (test). Only the key prefix differs.
+services:
+  uploader:
+    environment:
+      S3_KEY_PREFIX: main-dev-gateway-01
