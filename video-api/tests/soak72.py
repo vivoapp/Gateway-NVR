@@ -10,8 +10,18 @@ At the end it writes reports/soak72-<label>-<UTC>.md with the agreed pass/fail c
   - no recording gap over 10 s outside the planned restarts and the reboot
   - after each restart: recording back within 60 s, live view and playback back within 2 minutes
   - at least 99% of the scripted actions succeed (actions during a restart window do not count)
-  - each container's memory in the last 12 hours within 10% of hours 12 to 24
+  - each container's program memory in the last 12 hours within 10% of hours 12 to 24
   - CPU under 85% as a 5-minute average
+
+Memory is the program memory ("anon" in the container's cgroup). Linux's file cache is left out:
+the recorders fill it when they write video, and Linux frees it when it needs the space, so it grows
+without being a leak. The total with recently used cache is still logged as `mem_with_cache`.
+
+The reboot: the script notes the Linux boot ID when it starts. When it runs again with a new boot ID,
+the gateway was rebooted, however short the reboot was. The reboot counts as planned when the
+gateway started within 15 minutes of the planned time (`--planned-reboot-hours` after the start,
+36 by default, the same as the `systemd-run` line below). Any other reboot, and a pause of the test
+itself, is logged but gives no excuse: a recording gap during it counts against the test.
 
 Run it in the API's test image with host networking (it reaches the API on the LAN address, so its
 requests count as the building network) and the Docker socket (for the planned restarts and memory):
@@ -51,13 +61,71 @@ STACK_RESTART_EVERY = 12 * 3600
 STACK_OFFSET = 1800                    # go2rtc and Frigate 30 minutes after an API restart, to tell them apart
 CONTAINERS = ("video-api", "go2rtc", "frigate", "substream", "storage")
 GAP_LIMIT, RECORD_BACK, FEATURES_BACK = 10.0, 60.0, 120.0
+REBOOT_TOLERANCE = 15 * 60             # a reboot counts as planned when the gateway started this close to the plan
+MB = 2 ** 20
 
 
 def utc(t: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 
 
+def boot_id() -> str | None:
+    """The Linux boot ID; a new one means the host rebooted. Not namespaced, so a container sees the host's."""
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text().strip() or None
+    except OSError:
+        return None
+
+
+def boot_time() -> float | None:
+    """When the host started (btime in /proc/stat, also the host's inside a container)."""
+    try:
+        for line in Path("/proc/stat").read_text().splitlines():
+            if line.startswith("btime "):
+                return float(line.split()[1])
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 # ------------------------------------------------------------------ pure evaluation (unit tested)
+def program_memory(memory_stats: dict) -> tuple[float, float]:
+    """(program memory, memory with recently used file cache) in MB from Docker's memory_stats.
+
+    Program memory is "anon" on cgroup v2 ("rss" on cgroup v1). The second number is what the test
+    counted until Dec 2026 (usage minus inactive file cache), kept for comparison."""
+    stats = memory_stats.get("stats", {})
+    usage = memory_stats["usage"]
+    with_cache = usage - stats.get("inactive_file", stats.get("total_inactive_file", 0))
+    for key in ("anon", "total_rss", "rss"):
+        if key in stats:
+            return round(stats[key] / MB, 1), round(with_cache / MB, 1)
+    return round(with_cache / MB, 1), round(with_cache / MB, 1)
+
+
+def resume_event(state: dict, now: float, boot: str | None, booted_at: float | None) -> dict | None:
+    """What happened while the test was not running, from its saved state.
+
+    A new boot ID means a reboot, planned when the host started within REBOOT_TOLERANCE of the
+    planned time. Without a boot ID (an older state file) a pause of over 3 cycles counts as the
+    planned reboot, as before. Any other pause of over 3 cycles is the test itself stopping."""
+    last = state["last"]
+    if boot and state.get("boot_id"):
+        if boot != state["boot_id"]:
+            plan = state.get("reboot_plan")
+            planned = plan is not None and booted_at is not None and abs(booted_at - plan) <= REBOOT_TOLERANCE
+            return {"kind": "reboot", "start": last, "end": now, "planned": planned, "booted_at": booted_at}
+    elif now - last > 3 * CYCLE:
+        return {"kind": "reboot", "start": last, "end": now, "planned": True, "booted_at": booted_at}
+    if now - last > 3 * CYCLE:
+        return {"kind": "test_paused", "start": last, "end": now, "planned": False}
+    return None
+
+
+def planned_only(events: list[dict]) -> list[dict]:
+    return [e for e in events if e.get("planned", True)]
+
+
 def in_window(t: float, events: list[dict], after: float = FEATURES_BACK) -> bool:
     """True when time t falls inside a planned event or the recovery time after it."""
     return any(e["start"] - 5 <= t <= e["end"] + after for e in events)
@@ -104,6 +172,9 @@ def cpu_peak_5min(samples: list[dict]) -> float | None:
 
 
 def evaluate(events, actions, samples, gaps_by_cam, start, end) -> list[tuple[str, bool, str]]:
+    """The six checks. Only planned events (restarts and the planned reboot) excuse a gap or a failed
+    action, and only they are timed for recovery."""
+    events = planned_only(events)
     checks = []
     bad = {c: gaps_outside(g, events) for c, g in gaps_by_cam.items()}
     n_bad = sum(len(v) for v in bad.values())
@@ -120,7 +191,8 @@ def evaluate(events, actions, samples, gaps_by_cam, start, end) -> list[tuple[st
     mem = memory_growth(samples, start, end)
     grew = {k: v for k, v in mem.items() if v[2] > 1.10}
     checks.append(("memory: last 12 h within 10% of hours 12 to 24", bool(mem) and not grew,
-                   ", ".join(f"{k} {a} to {b} MB ({c:.2f})" for k, (a, b, c) in mem.items()) or "no samples"))
+                   ("program memory: " + ", ".join(f"{k} {a} to {b} MB ({c:.2f})" for k, (a, b, c) in mem.items()))
+                   if mem else "no samples"))
     peak = cpu_peak_5min(samples)
     checks.append(("CPU under 85% (5-minute average)", peak is not None and peak < 85, f"peak {peak}%"))
     return checks
@@ -234,7 +306,7 @@ class Soak:
         return rec["ok"] and not rec.get("skipped")
 
     async def sample(self) -> None:
-        s = {"t": time.time(), "cpu": None, "mem": {}}
+        s = {"t": time.time(), "cpu": None, "mem": {}, "mem_with_cache": {}}
         try:
             async with httpx.AsyncClient(timeout=10) as c:
                 s["cpu"] = (await c.get(self.a.health)).json().get("gateway", {}).get("cpu_percent")
@@ -243,8 +315,7 @@ class Soak:
         for name in CONTAINERS:
             try:
                 st = (await self.docker.get(f"/containers/{name}/stats", params={"stream": "false"})).json()
-                used = st["memory_stats"]["usage"] - st["memory_stats"].get("stats", {}).get("inactive_file", 0)
-                s["mem"][name] = round(used / 2 ** 20, 1)
+                s["mem"][name], s["mem_with_cache"][name] = program_memory(st["memory_stats"])
             except Exception:
                 pass
         self.log("samples", s)
@@ -283,11 +354,20 @@ class Soak:
     async def run(self) -> None:
         st = self.state
         now = time.time()
+        boot = boot_id()
         if "start" not in st:
+            plan = now + self.a.planned_reboot_hours * 3600 if self.a.planned_reboot_hours > 0 else None
             st.update(start=now, next_api=now + API_RESTART_EVERY, next_stack=now + STACK_RESTART_EVERY + STACK_OFFSET,
-                      cycle=0, last=now)
-        elif now - st["last"] > 3 * CYCLE:                 # this run was away: the reboot (or a crash)
-            await self.recover({"kind": "reboot", "start": st["last"], "end": now})
+                      cycle=0, last=now, boot_id=boot, reboot_plan=plan)
+        else:
+            ev = resume_event(st, now, boot, boot_time())
+            if ev and ev["planned"]:
+                await self.recover(ev)                     # times the recovery and logs the event
+            elif ev:
+                self.log("events", ev)                     # logged, but no excuse for gaps or failed actions
+            st["boot_id"] = boot
+            st["last"] = now
+            self.save()
         end = st["start"] + self.a.hours * 3600
         while time.time() < end:
             t0 = time.time()
@@ -343,8 +423,12 @@ def report(a) -> int:
              f"Result: **{sum(c[1] for c in checks)} passed, {sum(not c[1] for c in checks)} failed**", "",
              "| Check | Result | Detail |", "|---|---|---|"]
     lines += [f"| {n} | {'PASS' if ok else 'FAIL'} | {d} |" for n, ok, d in checks]
-    lines += ["", "| Planned event | Start | Recording back | Live view and playback back |", "|---|---|---|---|"]
-    lines += [f"| {e['kind']} | {utc(e['start'])} | {e.get('recording_back_s')} s | {e.get('features_back_s')} s |" for e in events]
+    lines += ["", "| Event | Planned | Start | Recording back | Live view and playback back |", "|---|---|---|---|---|"]
+    lines += [f"| {e['kind']} | {'yes' if e.get('planned', True) else 'no'} | {utc(e['start'])} | "
+              f"{e.get('recording_back_s', '-')} s | {e.get('features_back_s', '-')} s |" for e in events]
+    lines += ["", "Memory is program memory (anon), without Linux's file cache. Only planned events excuse a "
+              "recording gap or a failed action; a reboot is planned when the gateway started within "
+              f"{REBOOT_TOLERANCE // 60} minutes of the planned time."]
     path = ROOT / "reports" / f"soak72-{a.label}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.md"
     path.parent.mkdir(exist_ok=True)
     path.write_text("\n".join(lines) + "\n")
@@ -361,6 +445,8 @@ def main() -> int:
     ap.add_argument("--health", default="http://127.0.0.1:9101/health")
     ap.add_argument("--cams", required=True)
     ap.add_argument("--hours", type=float, default=72)
+    ap.add_argument("--planned-reboot-hours", type=float, default=36,
+                    help="when the one reboot is planned, in hours after the start (0: no planned reboot)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--label", default="gateway")
     ap.add_argument("--report-only", action="store_true")

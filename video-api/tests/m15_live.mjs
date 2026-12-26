@@ -17,7 +17,7 @@ const p = await openPlayer({ api: o.api, issuer: o.issuer, cam: o.cam, stream: o
 console.log(`first frame: ${o.n} attempts, ${o.cam} ${o.stream}${o.relay ? ", forced TURN" : ""}`);
 await p.ev("window.vivo.runAttempts()");
 const results = await p.ev("window.results");
-for (const r of results) console.log(`  ${r.attempt}: ${r.first_frame_ms === null ? "no video" : (r.first_frame_ms / 1000).toFixed(2) + " s"}  ${r.path} ${r.note}`);
+for (const r of results) console.log(`  ${r.attempt}: ${r.first_frame_ms === null ? "no video" : (r.first_frame_ms / 1000).toFixed(2) + " s"}  ${r.path} ${r.note}${r.diag ? `\n      ${r.diag}` : ""}`);
 
 console.log("revocation test");
 await p.ev("window.vivo.revocationTest()");

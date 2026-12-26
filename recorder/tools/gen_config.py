@@ -87,7 +87,7 @@ def load_inventory(path: Path) -> dict:
     if site["disk_target_percent"] >= site["disk_limit_percent"]:
         raise InventoryError(f"{path}: site.disk_target_percent must be below site.disk_limit_percent")
     # Main-stream upload names for the cloud uploader (Option C, docs/main-upload.md): the cameras that
-    # get them, and the uploader's index file, relative to the recording disk.
+    # get them, and the uploader's index folder or file, relative to the recording disk.
     ups = site.setdefault("main_upload_cameras", [])
     if not isinstance(ups, list) or any(c not in seen for c in ups) or len(set(ups)) != len(ups):
         raise InventoryError(f"{path}: site.main_upload_cameras must be a list of camera ids from 'cameras'")

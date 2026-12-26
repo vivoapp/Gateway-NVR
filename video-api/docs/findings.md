@@ -97,3 +97,32 @@ rights. The helper lists the folder with `iterdir` and says once when it cannot 
 tests cover both. Applied on the gateway at 12:38 UTC (tmpfiles, helper restarted; recording and the
 API untouched); the re-run passed: renewal refused, video stopped 363 ms later, the drop rule removed
 6 s after the cut (reports `m15-live-gateway-vpn-20261124T123425.md` before, `...T123921.md` after).
+
+## F12: iPhone browsers leave a live video paused (remote test, Dec 7, 2026)
+
+On an iPhone (Safari, and Chrome for iOS, which uses the same engine) the test page's live video often
+showed nothing: the video element stayed paused although it was muted and set to autoplay, and iOS
+also pauses a muted video that leaves the screen. The captures showed the video reaching the phone in
+every attempt, so the gateway and the network were not the cause. A run started twice by a double tap
+made it worse.
+
+Fixed in the test page (`web/player.html`): it calls `play()` when each stream arrives, unlocks the
+video element during the button tap, keeps the video on screen while the results scroll, and refuses a
+second run while one is going. Vivo's apps need the same on iOS: start the video from the user's tap
+and call `play()` when the stream arrives.
+
+## F13: heavy packet loss on a viewer's path delays the first picture (remote test, Dec 7, 2026)
+
+For about 10 minutes (10:48 to 10:58 UTC) the iPhone on LTE lost more than half of the video packets,
+for example 187 received and 196 lost, with 175 requests to resend. The first picture then took 11 to
+16 s, and some attempts showed none within 15 s, because a picture can only start from a keyframe that
+arrives whole. The gateway's capture shows it sent every attempt's video steadily, a keyframe every
+second, and the main-stream upload stayed at 2.1 to 2.5 Mbit/s in both lossy and clean minutes. The
+loss stopped by itself; where it happened (office uplink, internet route or mobile network) was not
+found, because the TURN server's capture started after it ended. With no loss, the same phone took 2.6
+to 3.0 s.
+
+go2rtc forwards the camera's stream as it is and cannot ask the camera for an extra keyframe (RTSP has
+no such request), so after a loss the viewer waits for the next keyframe; with the substream's keyframe
+every second, that is the fastest recovery the camera allows. The test page now logs each attempt's
+loss and timings, so a slow start in the field can be told apart from a gateway problem.

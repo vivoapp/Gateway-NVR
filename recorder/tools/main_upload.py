@@ -9,10 +9,11 @@ The storage guard (tools/storage_guard.py) calls this once a minute. Nothing is 
   hard link: one file on the disk, two names, no extra space. The cloud uploader reads these names.
 - When the uploader's index lists a name as verified in Backblaze with the same size and SHA-256, the
   upload name is removed. That deletes no video while Frigate still has its own name; after Frigate's
-  retention, the video is gone once both names are.
+  retention, the video is gone once both names are. The index is one file, or a folder of files (the
+  uploader writes one per day, index-YYYY-MM-DD.jsonl); every .jsonl file in the folder is read.
 - recordings/main/<camera>/stream.json holds the codec, picture size and frame rate measured from the
   newest segment, so a changed camera setting shows.
-- recordings/main/state.json: the newest linked segment per camera, and how far the index was read.
+- recordings/main/state.json: the newest linked segment per camera, and how far each index file was read.
 """
 import calendar
 import hashlib
@@ -29,6 +30,7 @@ from substream_archiver import SEGMENT_RE, day_dir, parse_stamp, segment_name
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 HOUR_RE = re.compile(r"^\d{2}$")
 FRIGATE_FILE_RE = re.compile(r"^(?P<m>\d{2})\.(?P<s>\d{2})\.mp4$")
+INDEX_FILE_RE = re.compile(r"^[^.].*\.jsonl$")   # files of an index folder; hidden ones (being written) are not
 SETTLE_S = 30            # Frigate copies a finished segment from its cache: wait until the copy is done
 DAMAGED_AFTER_S = 600    # a segment still unreadable after this long is skipped, not waited for
 LOOKBACK_S = 900         # a segment Frigate moves in late (up to this much older than the newest) still gets its name
@@ -210,27 +212,55 @@ class Uploads:
 
     # names the uploader has verified
     def remove_verified(self, index: Path | None) -> int:
-        """Remove the upload names that the uploader's index lists as verified (same name, size and SHA-256)."""
+        """Remove the upload names that the uploader's index lists as verified (same name, size and SHA-256).
+
+        `index` is the uploader's index file, or its index folder: then every .jsonl file in it is read
+        (the uploader writes one per day), each from where it stopped last time."""
         if not index:
             return 0
         state = load_state(self.state_path)
-        pos = state.setdefault("index", {})
+        if index.is_dir():
+            try:
+                entries = sorted(os.listdir(index))
+            except OSError as e:                        # keep every file's place; try again next pass
+                log(f"could not list the uploader's index folder: {e}")
+                return 0
+            state.pop("index", None)                    # left over from a single index file
+            places = state.setdefault("index_files", {})
+            names = [n for n in entries if INDEX_FILE_RE.match(n) and (index / n).is_file()]
+            for gone in set(places) - set(names):
+                del places[gone]                        # the uploader removed an old day's file
+            removed = sum(self.read_index(index / n, places.setdefault(n, {})) for n in names)
+        else:
+            if index.is_file():
+                state.pop("index_files", None)          # left over from an index folder
+            removed = self.read_index(index, state.setdefault("index", {}))
+        if not self.dry_run:
+            save_state(self.state_path, state)
+        return removed
+
+    def read_index(self, path: Path, pos: dict) -> int:
+        """Check the lines of one index file added since the last pass; `pos` holds its inode and offset."""
         try:
-            st = index.stat()
+            st = path.stat()
         except OSError:
             return 0
         if pos.get("inode") != st.st_ino or pos.get("offset", 0) > st.st_size:
-            pos.update(inode=st.st_ino, offset=0)      # a new or rewritten index: read it from the start
-        with index.open("rb") as f:
-            f.seek(pos["offset"])
-            chunk = f.read()
+            pos.update(inode=st.st_ino, offset=0)      # a new or rewritten file: read it from the start
+        if pos["offset"] == st.st_size:
+            return 0
+        try:
+            with path.open("rb") as f:
+                f.seek(pos["offset"])
+                chunk = f.read()
+        except OSError as e:
+            log(f"could not read the uploader's index {path.name}: {e}")
+            return 0
         whole = chunk[:chunk.rfind(b"\n") + 1]          # a line still being written waits for the next pass
         removed = 0
         for line in whole.splitlines():
             removed += self.check_record(line)
         pos["offset"] += len(whole)
-        if not self.dry_run:
-            save_state(self.state_path, state)
         return removed
 
     def check_record(self, line: bytes) -> int:

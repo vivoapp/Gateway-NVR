@@ -13,11 +13,22 @@
     "cam10"
   ],
   "segment_seconds": 60,
-  "record_days": 7,
+  "record_days": 4,
   "substream_days": 3,
   "export_days": 7,
   "disk_limit_percent": 90,
   "disk_target_percent": 85,
-  "main_upload_cameras": [],
-  "main_upload_index": ""
+  "main_upload_cameras": [
+    "cam01",
+    "cam02",
+    "cam03",
+    "cam04",
+    "cam05",
+    "cam06",
+    "cam07",
+    "cam08",
+    "cam09",
+    "cam10"
+  ],
+  "main_upload_index": "cloud-main/index"
 }

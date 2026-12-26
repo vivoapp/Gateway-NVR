@@ -4,6 +4,8 @@
 #   /test/*   the test grant issuer (Rails stand-in), behind a password: only testers get grants
 #   /         the test player
 # Replace @HOST@ (for example 203-0-113-10.sslip.io) and @TESTER_HASH@ (caddy hash-password).
+# "basicauth": Ubuntu 24.04 ships Caddy 2.6, which does not know the newer name "basic_auth"
+# (Caddy 2.8 and later accept both).
 @HOST@ {
 	handle /v1/* {
 		reverse_proxy https://127.0.0.1:18443 {
@@ -14,13 +16,13 @@
 		}
 	}
 	handle_path /test/* {
-		basic_auth {
+		basicauth {
 			tester @TESTER_HASH@
 		}
 		reverse_proxy 127.0.0.1:8099
 	}
 	handle {
-		basic_auth {
+		basicauth {
 			tester @TESTER_HASH@
 		}
 		root * /srv/vivo-test

@@ -39,7 +39,11 @@
 
 1. Vivo provides a small Linux server with a public IP; coturn and the test tunnel are set up on it
    following [turn-runbook.md](turn-runbook.md).
-2. Jorge forwards UDP 8555 to the gateway; `WEBRTC_PUBLIC=1` (announced, a firewall change).
+2. Planned: Jorge forwards UDP 8555 to the gateway; `WEBRTC_PUBLIC=1` (announced, a firewall change).
+   Vivo decided on Dec 7 against any port forward (security, and customer sites must work without
+   one), so the direct path is tested through the NAT: a viewer on a home connection, TURN allowed but
+   not forced. On Dec 14 it formed by itself, with `WEBRTC_PUBLIC` off: 10 of 10 direct, median 2.05 s
+   ([block-c-3 results](block-c-3-results.md)).
 3. A phone on cellular opens the test player through the tunnel: 10 attempts direct, 10 forced through
    TURN, each with a packet capture; then the revocation test through TURN.
 

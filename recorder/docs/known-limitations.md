@@ -34,7 +34,12 @@ as of Milestone 4; each item points to where it is explained.
   SMART, segment age), but no disk was pulled or broken on purpose.
 - The SSD-health and high-temperature alerts are simulated: a real SSD cannot be made to fail, and
   heating the N150 on purpose is not safe.
-- An internet outage with the cloud uploader running: the uploader is not on the gateway yet.
+- A full internet outage with the cloud uploader running. Haris's uploader runs on the gateway now
+  (it did not at Milestone 4). From Dec 1 to 3, 2026 only the gateway's route to Backblaze B2 was
+  cut (`tests/b2_block.py`): for 5, 15, 30 and 60 minutes, then for 24 hours. After each cut the
+  upload queue went back to normal; the 24-hour backlog (about 14,480 files) took about 3 hours, and
+  Haris's gap report found no gaps (154,228 files sent, 154,228 in the bucket). The whole internet
+  line was not cut, and no cut longer than 24 hours was run on the gateway.
 - Long runs: the longest is the 24-hour M25 run. The runs at 4 and 8 cameras were 1 hour each, at
   night on site. The 30-day field pilot is not in scope.
 - Upgrading Frigate, go2rtc or Docker and rolling back: the steps are documented (`versions.env`,
