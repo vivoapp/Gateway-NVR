@@ -130,6 +130,27 @@ was done is in [`docs/M20_TEST_REPORT.md`](../docs/M20_TEST_REPORT.md).
 4. `docker compose up -d --build`, then `docker compose ps` and `docker compose logs -f uploader`.
 5. In the first minutes you should see `event=detected` and `event=uploaded` lines.
 
+## Start the main-stream uploader (second instance)
+
+The main stream has its own uploader next to the substream one: same image, same `cloud.env`, but its own project name,
+recordings folder, state folder and key prefix.
+
+| | Substream | Main stream |
+|---|---|---|
+| Compose project | `vivo-cloud` (set in `compose.yaml`) | `vivo-cloud-main` (set with `-p`) |
+| Recordings | `/srv/vivo/recordings/substream` | `/srv/vivo/recordings/main` (`main.env`) |
+| State folder | `/var/lib/vivo-cloud` | `/srv/vivo/cloud-main` (`main.env`) |
+| Key prefix | `S3_KEY_PREFIX` in `/etc/vivo/cloud.env` | `main-dev-gateway-01` (`compose.main.yaml`) |
+
+```bash
+cd /opt/vivo-cloud/Gateway-NVR/cloud/uploader/deploy
+docker compose --env-file main.env -p vivo-cloud-main -f compose.yaml -f compose.main.yaml up -d
+```
+
+**Never leave out `-p vivo-cloud-main`.** Without it Compose uses the name `vivo-cloud` and replaces the running substream
+uploader. Use the same four options for every other command on this instance, for example `ps` or `logs -f uploader` in
+place of `up -d`.
+
 ## Things to confirm on the gateway (not testable on a PC)
 
 - **Who can read the segments.** In rootless Docker the container user is not the owner of the recorder's files,
