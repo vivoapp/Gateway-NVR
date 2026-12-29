@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+.pytest_cache/
+state/
+config.toml
+identity.json
+# No key file is ever committed, not even a test one: the tests make their own.
+*.pem
+*.key
+*.token
+*.tmp

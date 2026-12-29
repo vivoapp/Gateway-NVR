@@ -1,0 +1,7 @@
+-r requirements.txt
+pytest==8.4.2
+# Checks our signatures with code that is not ours.
+PyJWT==2.15.1
+# The mock server (tools/mock_server.py), same versions as video-api.
+starlette==1.10.0
+uvicorn==0.54.0

@@ -1,0 +1,63 @@
+"""Everything that has to match Vivo Control (Rails), in one place. The mock server uses these names too."""
+from dataclasses import dataclass
+
+# ---- confirmed by the Rails side: change only after they say so ----------------------------
+ALG = "ES256"
+TYP = "JWT"
+AUDIENCE = "vivo-rails"
+PURPOSE_TICKET = "ticket"
+PURPOSE_ROTATE = "rotate"
+NONCE_BYTES = 16
+
+ENROLL_PATH = "/api/gateway/v1/enroll"
+TICKET_PATH = "/api/gateway/v1/tickets"
+ROTATE_PATH = "/api/gateway/v1/keys/rotate"
+CABLE_PATH = "/cable"                           # the ticket goes into the address: ?token=<ticket>
+CABLE_SUBPROTOCOL = "actioncable-v1-json"
+
+CLOCK_SKEW = "clock_skew"                       # 401, with server_time (UTC seconds)
+REPLAYED = "replayed"                           # 401
+KEY_REVOKED = "key_revoked"                     # 403
+GATEWAY_DISABLED = "gateway_disabled"           # 403
+TICKET_INVALID = "ticket_invalid"               # Action Cable disconnect, with reconnect: true
+CLOCK_WINDOW = 60                               # seconds, either way
+NONCE_MEMORY = 300
+TICKET_LIFETIME = 60
+OLD_KEY_LIFETIME = 24 * 3600                    # after a rotation, unless the new key gets a ticket first
+
+# A message is {"action": <name>, "gateway_id": <own id>, ...}. Action Cable itself reads "action" and calls the
+# channel's method of that name. The names are settings, not constants: "health" is the only one so far.
+ACTION = "action"
+GATEWAY_ID = "gateway_id"
+
+# ---- NOT confirmed: our own names, so that the mock server and the agent can be built. ------
+# Vivo Control has none of this yet (Yosef, 29 December 2026). Expect to change them.
+ENROLL_CODE = "code"
+ENROLL_PUBLIC_KEY = "public_key"
+ENROLL_GATEWAY_ID = "gateway_id"                # in the answer
+TICKET_CONTENT_TYPE = "application/jose"        # the body is the signed message itself
+TICKET_FIELD = "ticket"                         # in the answer
+ERROR_FIELD = "error"                           # {"error": "<code>"}
+SERVER_TIME = "server_time"
+UNKNOWN_KEY = "unknown_key"                     # 401 for a kid that Rails does not know
+ROTATE_NEW_KEY = "public_key"                   # in the signed payload
+ROTATE_BY_OLD = "signed_by_old_key"             # the same payload, signed twice
+ROTATE_BY_NEW = "signed_by_new_key"
+
+
+@dataclass(frozen=True)
+class Timing:
+    """Seconds. The tests use shorter ones."""
+    ping_interval: float = 3                    # Rails sends the pings
+    missed_pings: int = 3                       # then the connection counts as dead
+    health_interval: float = 30                 # Rails shows a gateway as offline after 90
+    backoff_initial: float = 1
+    backoff_max: float = 60
+    jitter: float = 0.2                         # up to this share is added
+    stable_after: float = 60                    # a connection this old resets the backoff
+    slow_initial: float = 600                   # after "revoked or refused"
+    slow_max: float = 3600
+    request_timeout: float = 10
+    not_ready_retry: float = 30                 # not enrolled or key missing: look again
+    rotate_retry: float = 60                    # a rotation that did not get through
+    rotate_refused_retry: float = 3600          # a rotation that Rails refused

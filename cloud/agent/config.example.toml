@@ -1,0 +1,26 @@
+# Copy to config.toml. There are no secrets in this file.
+
+[agent]
+# The folder for the key and the identity record. It must be on the partition that survives Mender updates
+# and rollbacks, belong to the agent's own user, and exist already: the agent never creates it.
+state_dir = "/data/vivo-agent"
+# A new key is made after this many days. Working value, not final.
+rotation_days = 90
+
+[backend]
+# Vivo Control. https only; plain http is accepted for this machine itself (the mock server).
+url = "https://develop.vivocontrol.com"
+# The Action Cable channel, confirmed by the Rails side.
+channel = "Watch::GatewayChannel"
+
+[health]
+# The recorder's health endpoint (M22). Its JSON is sent to Vivo Control unchanged.
+url = "http://127.0.0.1:9101/health"
+# The channel's action that takes the report. Action Cable calls the method with this name.
+action = "health"
+
+# TEST ONLY: connect with the simple token that Vivo Control accepts today, because it has no enrollment and tickets
+# yet. The file holds only the token (mode 600). Never write the token itself here. Off while this is commented out.
+# [test_token]
+# file = "/home/haris/m21-state/gateway.token"
+# gateway_id = "the id that belongs to the token"

@@ -1,0 +1,5 @@
+# Pinned to the versions the tests were run with (cryptography: the same version as video-api).
+cryptography==50.0.2
+cffi==2.1.1
+pycparser==3.12
+websockets==17.4
