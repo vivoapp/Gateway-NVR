@@ -7,7 +7,7 @@ Installed on the gateway at `/opt/vivo-cloud`. One folder per module. Secrets ar
 |---|---|---|
 | `uploader/` | M19 archive upload queue + M20 interrupted upload and recovery | Code done. Tested on the real gateway with Backblaze B2 (M19 24-hour run, M20 18 of 18 tests). Waiting for acceptance |
 | `discovery/` | M4 ONVIF discovery | Not started |
-| `agent/` | M21 Edge Agent, gateway identity | In progress: works against the local mock server; enrollment and tickets do not exist in Vivo Control yet |
+| `agent/` | M21 Edge Agent, gateway identity | In progress: connection and health report run on the real gateway against develop (29 December 2026); enrollment and tickets wait for Vivo Control |
 | `hardening/` | M23 hardening | Not started |
 | `support/` | M24 remote troubleshooting | Not started |
 

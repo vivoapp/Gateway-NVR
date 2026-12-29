@@ -6,11 +6,14 @@ Cable connection open and sends the recorder's health report every 30 seconds.
 
 ## Status
 
+Results: [`docs/M21_TEST_REPORT.md`](docs/M21_TEST_REPORT.md).
+
 | Part | State |
 |---|---|
-| Key, enrollment, tickets, connection, health report, reconnect, revocation, rotation | Written, tested on a PC against the mock server only |
-| The same against Vivo Control | Not possible yet: Vivo Control has no enrollment, tickets or rotation, and that work waits for approval. The health report is live there |
-| Real gateway | Not run yet |
+| Connection, health report, reconnect, refusal | Work on the real gateway against the develop server (29 December 2026), with the simple test token |
+| Key store and signing | Self-test passes on the real gateway |
+| Enrollment, tickets, rotation | Written, tested on a PC against the mock server only. Vivo Control does not have them yet, and that work waits for approval |
+| Internet cuts, reboots, wrong clock, update and rollback | Simulated on a PC. Still to do on a gateway |
 | systemd service, user and folder set-up | Not written yet; waits for the fixed user id and the folder's mode |
 | Index delivery, video relay, TPM key | Not part of this |
 
@@ -150,5 +153,5 @@ They take a few minutes. The mock server checks signatures and key ids with othe
 power-cut test stops the program before every line that changes a key or the record (more than 400 times in a
 rotation) and checks that the gateway gets a ticket after the restart.
 
-Not proven by these tests: that a given disk keeps what was flushed, a real change of the system clock, a real Mender
-update and rollback, and anything about the real Vivo Control. The first three are for the test gateway.
+Not proven by these tests: that a given disk keeps what was flushed, a real change of the system clock, and a real Mender
+update and rollback. These are for the test gateway. What was tried on a real gateway is in the test report.
