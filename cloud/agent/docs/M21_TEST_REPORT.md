@@ -61,9 +61,11 @@ offline, with `camera_offline` and `recording_gap`; Vivo Control opened its own 
 
 ### Seen in this run
 
-- **cam05's alert time:** its alerts said "since 10:56:22" on 29 December, but the camera has been offline since
-  24 December. The value comes from the recorder's health service, and the agent sends it unchanged. That service has been
-  running since 25 December, so it was not a restart; the alert probably cleared for a moment. Passed on to Izzatullokh.
+- **cam05's alert times were wrong, not caused by the agent:** cam05 went offline on 24 December at 21:32 UTC (its last
+  recorded segment), but `camera_offline` said "since" 29 December, 10:56:22, and `recording_gap` said 25 December,
+  06:19:57. Izzatullokh found two bugs in the recorder's health service: it kept the start times only in memory, so
+  `recording_gap` showed the start of the service; and one failed or slow answer from go2rtc dropped the start time of
+  `camera_offline`. Both are fixed in the code, to be installed on 2 January 2027. The agent sends the values unchanged.
 - **`unauthorized` for a bad token:** this is what develop answers today. The ticket system is agreed to answer
   `ticket_invalid` with `reconnect: true`, so that the agent gets a new ticket at once. To be checked when it is built.
 - The log does not show whether that last answer had `reconnect: false`: once refused, the agent stays on slow checks
