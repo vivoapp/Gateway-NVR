@@ -6,7 +6,7 @@ Installed on the gateway at `/opt/vivo-cloud`. One folder per module. Secrets ar
 | Folder | Module | Status |
 |---|---|---|
 | `uploader/` | M19 archive upload queue + M20 interrupted upload and recovery | Code done. Tested on the real gateway with Backblaze B2 (M19 24-hour run, M20 18 of 18 tests). Waiting for acceptance |
-| `discovery/` | M4 ONVIF discovery | Code written, tested with fake cameras. Not yet run on the gateway |
+| `discovery/` | M4 ONVIF discovery | Run on the gateway on 28 December 2026: 9 of 10 cameras pass, cam05 (no answer) is open |
 | `agent/` | M21 Edge Agent, gateway identity | Not started |
 | `hardening/` | M23 hardening | Not started |
 | `support/` | M24 remote troubleshooting | Not started |

@@ -1,40 +1,59 @@
 # M4 ONVIF discovery: test report
 
-26 December 2026 · Haris H · **Part 1 of 2: PC tests. The gateway run with real cameras is not done yet.**
+29 December 2026 · Haris H · **PC tests: pass. Gateway run of 28 December: 9 of 10 cameras pass, cam05 is open.**
 
 ## Summary
 
-51 of 51 automated tests pass on a PC, on Windows and on Linux, against fake cameras over real HTTP and UDP. This does not
-show that the tool reads the real test cameras correctly; that is part 2.
+- **Gateway, real cameras:** 9 of 10 cameras were discovered and match `cameras.yaml`. A camera with ONVIF turned off was
+  listed with the right reason.
+- **Open:** cam05 (192.168.30.205) did not answer on port 80 or 554 in any of the three scans, so it could not be read. The
+  tool listed it with that reason. Why it did not answer is not known yet.
+- **PC, fake cameras:** 52 of 52 automated tests pass on Windows and on Linux, over real HTTP and UDP.
 
 | System | Python | Result |
 |---|---|---|
-| Windows 10 | 3.13 | 51 of 51 pass |
-| Ubuntu 24.04.5, x86_64 (Docker container on the PC) | 3.12.3 | 51 of 51 pass, none skipped |
+| Windows 10 | 3.13 | 52 of 52 pass |
+| Ubuntu 24.04.5, x86_64 (Docker container on the PC) | 3.12.3 | 52 of 52 pass, none skipped |
 
 ## Written scope
 
 | Written point | PC tests | Real cameras |
 |---|---|---|
-| Finds every ONVIF test camera and reports its profiles correctly | Pass with fake cameras | **Open** |
-| A camera without ONVIF, or with it off, is listed as not discovered with a reason | Pass (ONVIF off, web page only, unplugged, discovery off) | **Open**: needs ONVIF turned off on one camera |
-| Output matches the M3 configuration made by hand | Pass: `gen_config.py` accepts the entries; field names and order are those of `cameras.yaml` | **Open**: `compare` with the 10 cameras |
-| Passwords from the M3 secrets file, never in the repository | Pass: same format, hidden in all output | **Open** |
-| Results table per camera model | The table is produced | **Open**: one model on site (N501), so one row |
+| Finds every ONVIF test camera and reports its profiles correctly | Pass with fake cameras | Pass for 9 of 10. **Open**: cam05 |
+| A camera without ONVIF, or with it off, is listed as not discovered with a reason | Pass (ONVIF off, web page only, unplugged, discovery off) | Pass: ONVIF turned off on cam10; cam05 (no answer) is listed with a reason too |
+| Output matches the M3 configuration made by hand | Pass: `gen_config.py` accepts the entries; field names and order are those of `cameras.yaml` | Pass for 9 of 10: `compare` found no difference. **Open**: cam05 |
+| Passwords from the M3 secrets file, never in the repository | Pass: same format, hidden in all output | Pass: the login from the secrets file worked on 9 cameras; no login in the result files |
+| Results table per camera model | The table is produced | Pass: one model on site, see below |
 
-## Not tested yet
+## Gateway run, 28 December 2026
 
-- Real cameras, and whether the N501 lists its Media2 service (if not, the address the recorder's tool uses is tried).
-- The gateway itself. The Linux run was in a container, with PyYAML 6.0.5 from `requirements.txt`; the gateway uses
-  Ubuntu's own `python3-yaml` package.
-- Whether the gateway's firewall drops replies to multicast. The direct question is there for this case.
-
-## Gateway run (to fill in)
+Run on the reference gateway by Izzatullokh.
 
 | Item | Result |
 |---|---|
-| Date, who ran it, recorder version | |
-| `scan`: cameras discovered of 10 | |
-| `compare`: cameras matching of 10 | |
-| Multicast replies through the firewall | |
-| Camera with ONVIF turned off: reason shown | |
+| Recorder version | **To fill in** (Izzatullokh) |
+| `scan`: cameras discovered of 10 | 9. cam05: "no answer on ports 80 and 554: switched off, unplugged or a wrong address" |
+| `compare`: cameras matching of 10 | 9, no differences. cam05 fails because it was not discovered |
+| Camera with ONVIF turned off (cam10): reason shown | "a device answers on port 80 but not with ONVIF (Remote end closed connection without response); video port 554 is open: ONVIF is turned off or not supported" |
+| ONVIF turned on again (`scan --no-login`) | cam10 is seen again; 9 of 10 seen |
+| Multicast replies through the firewall | Not known: the results do not show whether a camera answered the multicast or the direct question |
+
+### Camera models
+
+| Make and model | Firmware | ONVIF | Main stream | Substream | Problems |
+|---|---|---|---|---|---|
+| A_ONVIF_CAMERA N501 (9 cameras) | V1.0.4.12-build:20260203164758 | Works, codec read from Media2 | H.265 2560x1440, 15 fps, 2048 kbps, GOP 60 | H.264 640x360, 15 fps, 512 kbps, GOP 15 | None |
+
+Frame rate and bitrate are the cameras' settings, not measurements.
+
+### Entries for new cameras
+
+All 10 cameras were in `cameras.yaml` already, so `cameras.discovered.yaml` was empty (0 bytes). That was as designed, but
+unclear: the file now holds a comment that says why. The entries were made afterwards on a PC from the saved `results.json`:
+all 9 are the same as in `cameras.yaml`, and the recorder's `gen_config.py` accepts them.
+
+## Still open
+
+- **cam05:** find out why it did not answer, then run `scan` and `compare` again for 10 of 10.
+- The recorder version of the gateway run.
+- Adding a camera that is not in `cameras.yaml` has been tested with fake cameras only.
