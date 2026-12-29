@@ -107,7 +107,7 @@ def run_scan(args) -> int:
         print("## Entries for cameras.yaml (check them, then add them by hand)\n\n```yaml\n" + entries + "```")
     if args.out:
         args.out.mkdir(parents=True, exist_ok=True)
-        for name, content in (("results.md", report), ("cameras.discovered.yaml", entries),
+        for name, content in (("results.md", report), ("cameras.discovered.yaml", entries or output.why_no_entries(result)),
                               ("results.json", json.dumps(result, indent=2, ensure_ascii=False) + "\n")):
             (args.out / name).write_text(content, encoding="utf-8")
         print(f"wrote results.md, results.json and cameras.discovered.yaml to {args.out}")

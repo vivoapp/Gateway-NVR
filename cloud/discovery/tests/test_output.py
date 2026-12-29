@@ -100,6 +100,17 @@ def test_known_cameras_are_not_offered_again(lab):
     assert output.yaml_entries(lab.result) == "" and "cam01" in output.yaml_entries(lab.result, include_known=True)
 
 
+def test_the_entries_file_says_why_it_has_no_entries(lab):
+    lab.camera(A)
+    lab.scan(A)
+    text = output.why_no_entries(lab.result)
+    assert yaml.safe_load(text) is None and all(line.startswith("#") for line in text.splitlines())
+    assert "read completely: 1, all already in cameras.yaml" in text and "--all" in text and "could not" not in text
+    lab.camera(B)                                       # a camera that is not in the list and gets no login
+    lab.scan(A, subnet="127.0.0.8/29")
+    assert "could not be read completely: 1. See results.md" in output.why_no_entries(lab.result)
+
+
 def configured(**changes):
     return {"site": {"hwaccel": "preset-intel-qsv-h265"}, "cameras": [{
         "id": "cam01", "name": "VIVO-CAM-01", "host": A, "port": 554, "main_path": "/media/live/1/1",
@@ -152,7 +163,11 @@ def test_command_line_scan_then_compare(lab, site, capsys, monkeypatch):
     monkeypatch.setattr(cli.Options, "discovery_seconds", 0.2)
     lab.camera(A, answers_discovery=False, serial=PASSWORD.replace("&", "&amp;"))      # a camera that repeats the password
     before = (site / "cameras.yaml").read_bytes()
-    assert run(lab, site) == 0
+    entries = site / "out" / "cameras.discovered.yaml"
+    assert run(lab, site, "--all") == 0
+    assert yaml.safe_load(entries.read_text(encoding="utf-8"))["cameras"][0]["id"] == "cam01"
+    assert run(lab, site) == 0                                                        # every camera is in the list
+    assert entries.read_text(encoding="utf-8").startswith("# No new camera")
     assert cli.main(["compare", str(site / "out" / "results.json"), "--cameras", str(site / "cameras.yaml")]) == 0
     written = "".join(f.read_text(encoding="utf-8") for f in (site / "out").iterdir())
     shown = capsys.readouterr()

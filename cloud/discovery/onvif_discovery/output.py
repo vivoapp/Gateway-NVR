@@ -48,6 +48,18 @@ def yaml_entries(result: dict, include_known: bool = False) -> str:
     return "cameras:\n" + "\n\n".join(blocks) + "\n" if blocks else ""
 
 
+def why_no_entries(result: dict) -> str:
+    """A YAML comment for cameras.discovered.yaml when there is nothing to paste, so it is never an empty file."""
+    ready = sum(bool(c["entry"]) for c in result["cameras"])        # without --all, these are all in the list already
+    unread = sum(not c["entry"] and not c["known"] for c in result["cameras"])
+    out = ["# No new camera to add to cameras.yaml."]
+    if ready:
+        out.append(f"# Cameras read completely: {ready}, all already in cameras.yaml. Use --all to write them here too.")
+    if unread:
+        out.append(f"# Addresses not in cameras.yaml that could not be read completely: {unread}. See results.md.")
+    return "\n".join(out) + "\n"
+
+
 def cell(value) -> str:
     return str(value if value not in (None, "") else "-").replace("\\", "\\\\").replace("|", "\\|")
 

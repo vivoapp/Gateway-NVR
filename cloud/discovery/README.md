@@ -51,7 +51,7 @@ sudo python3 -B -m onvif_discovery scan --hosts 192.168.30.211 --credentials VIV
 | `--no-login` | Do not read the secrets file and send no login |
 | `--port`, `--timeout` | ONVIF port for cameras that do not answer discovery (80), seconds per answer (8) |
 | `--all` | Also write entries for cameras that are already in the list |
-| `--out FOLDER` | Save `results.md`, `results.json` and `cameras.discovered.yaml` |
+| `--out FOLDER` | Save `results.md`, `results.json` and `cameras.discovered.yaml`. The last one lists only cameras that are not in `cameras.yaml` yet; if there are none, it holds a comment that says so. Differences in listed cameras are found by `compare` |
 
 Exit code: 0 all good, 1 a camera is missing, incomplete or different, 2 the command could not run.
 
