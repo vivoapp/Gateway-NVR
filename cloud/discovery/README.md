@@ -6,7 +6,7 @@ recorder's camera list (`recorder/cameras.yaml`, M3). A camera that cannot be fo
 
 **It only reads.** It never changes a camera, `cameras.yaml` or Frigate; a person checks the entries and adds them.
 
-Status: run on the reference gateway on 28 December 2026, 9 of 10 cameras pass, cam05 is open. See
+Status: run on the reference gateway on 28 December 2026, 9 of 10 cameras pass; cam05 was already offline. See
 [`docs/M4_TEST_REPORT.md`](docs/M4_TEST_REPORT.md).
 
 ## Before the first run on the gateway

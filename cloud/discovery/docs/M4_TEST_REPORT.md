@@ -1,13 +1,13 @@
 # M4 ONVIF discovery: test report
 
-29 December 2026 · Haris H · **PC tests: pass. Gateway run of 28 December: 9 of 10 cameras pass, cam05 is open.**
+29 December 2026 · Haris H · **PC tests: pass. Gateway run of 28 December: 9 of 10 cameras pass; cam05 was already offline.**
 
 ## Summary
 
 - **Gateway, real cameras:** 9 of 10 cameras were discovered and match `cameras.yaml`. A camera with ONVIF turned off was
   listed with the right reason.
-- **Open:** cam05 (192.168.30.205) did not answer on port 80 or 554 in any of the three scans, so it could not be read. The
-  tool listed it with that reason. Why it did not answer is not known yet.
+- **Open, not an M4 problem:** cam05 (192.168.30.205) has been offline since 24 December, before this test (known issue,
+  confirmed by Izzatullokh on 28 and 29 December). The tool correctly listed it as not discovered, with the reason.
 - **PC, fake cameras:** 52 of 52 automated tests pass on Windows and on Linux, over real HTTP and UDP.
 
 | System | Python | Result |
@@ -54,6 +54,7 @@ all 9 are the same as in `cameras.yaml`, and the recorder's `gen_config.py` acce
 
 ## Still open
 
-- **cam05:** find out why it did not answer, then run `scan` and `compare` again for 10 of 10.
+- **cam05:** offline since 24 December, repair expected around 4 January 2027 (date not confirmed). Once Izzatullokh
+  confirms that it is back, run `scan` and `compare` again for 10 of 10.
 - The recorder version of the gateway run.
 - Adding a camera that is not in `cameras.yaml` has been tested with fake cameras only.
