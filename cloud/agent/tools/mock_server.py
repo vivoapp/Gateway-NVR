@@ -4,8 +4,7 @@
 
 It listens on 127.0.0.1 only and keeps everything in memory. Signatures and key ids are checked with other
 code than the agent's (PyJWT, and the DER form made by the cryptography library), so one mistake cannot hide
-in both. The names come from edge_agent/protocol.py. Those marked "NOT confirmed" there are ours; the real
-server will differ.
+in both. The names come from edge_agent/protocol.py. Those of the rotation are still ours; the real server differs.
 """
 from __future__ import annotations
 
@@ -37,7 +36,9 @@ CODE_LIFETIME = 24 * 3600
 
 class Problem(Exception):
     def __init__(self, status: int, code: str, **more):
-        self.status, self.body = status, {p.ERROR_FIELD: code, **more}
+        self.status, self.code = status, code
+        self.body = {p.ERROR_FIELD: {p.ERROR_CODE: code, p.ERROR_MESSAGE: f"The mock server says {code}.",
+                                     p.ERROR_CORRELATION_ID: secrets.token_hex(8), **more}}
 
 
 @dataclass
@@ -126,13 +127,16 @@ class MockBackend:
     # ---- the three requests ------------------------------------------------------------------
     def _enroll(self, body: bytes) -> dict:
         fields = json.loads(body)
-        gateway_id, expires = self.codes.pop(fields.get(p.ENROLL_CODE), (None, 0))
-        if gateway_id is None or self.clock() > expires:
+        if set(fields) != {p.ENROLL_GATEWAY_ID, p.ENROLL_CODE, p.ENROLL_ALGORITHM, p.ENROLL_PUBLIC_KEY} \
+                or fields[p.ENROLL_ALGORITHM] != p.ALG:
+            raise Problem(422, "invalid_request")
+        gateway_id, expires = self.codes.pop(fields[p.ENROLL_CODE], (None, 0))
+        if gateway_id is None or gateway_id != fields[p.ENROLL_GATEWAY_ID] or self.clock() > expires:
             raise Problem(401, "invalid_code")
         kid, pem = spki(fields.get(p.ENROLL_PUBLIC_KEY))
         self.keys = {k: v for k, v in self.keys.items() if v.gateway_id != gateway_id}      # one registration each
         self.keys[kid] = Key(pem, gateway_id)
-        return {p.ENROLL_GATEWAY_ID: gateway_id}
+        return {p.ENROLL_KEY_ID: kid}
 
     def _signed(self, token: str, purpose: str, pem: str | None = None) -> tuple[str, dict]:
         """(kid, payload) after every check of the design. `pem`: a key that is not registered yet."""
@@ -175,16 +179,16 @@ class MockBackend:
         self.nonces[nonce] = now
 
     def _ticket(self, body: bytes) -> dict:
-        kid, claims = self._signed(body.decode("ascii"), p.PURPOSE_TICKET)
+        kid, claims = self._signed(json.loads(body)[p.TICKET_REQUEST], p.PURPOSE_TICKET)
         self._use_nonce(claims["nonce"])
         key = self.keys[kid]
         if key.replaces:                        # the first ticket with the new key ends the old one
             self.keys.pop(key.replaces, None)
             key.replaces = None
-        ticket = secrets.token_urlsafe(32)
+        ticket = "vgt_" + secrets.token_urlsafe(32)
         self.issued.append(ticket)
         self.tickets[ticket] = (key.gateway_id, self.clock() + p.TICKET_LIFETIME)
-        return {p.TICKET_FIELD: ticket}
+        return {p.TICKET_FIELD: ticket, p.TICKET_EXPIRES: int(self.clock()) + p.TICKET_LIFETIME}
 
     def _rotate(self, body: bytes) -> dict:
         fields = json.loads(body)
@@ -213,11 +217,11 @@ class MockBackend:
             if fault == "lost answer":
                 raise Problem(503, "unavailable")
         except Problem as e:
-            self.requests.append((path, e.status, e.body[p.ERROR_FIELD]))
+            self.requests.append((path, e.status, e.code))
             return JSONResponse(e.body, e.status)
         except (ValueError, KeyError, TypeError, AttributeError):
             self.requests.append((path, 400, "invalid_request"))
-            return JSONResponse({p.ERROR_FIELD: "invalid_request"}, 400)
+            return JSONResponse(Problem(400, "invalid_request").body, 400)
         self.requests.append((path, 200, ""))
         return JSONResponse(answer)
 

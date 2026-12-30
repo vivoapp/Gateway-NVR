@@ -19,8 +19,8 @@ url = "http://127.0.0.1:9101/health"
 # The channel's action that takes the report. Action Cable calls the method with this name.
 action = "health"
 
-# TEST ONLY: connect with the simple token that Vivo Control accepts today, because it has no enrollment and tickets
-# yet. The file holds only the token (mode 600). Never write the token itself here. Off while this is commented out.
+# TEST ONLY: connect with a simple token in place of the key and the tickets. Not needed for an enrolled gateway.
+# The file holds only the token (mode 600). Never write the token itself here. Off while this is commented out.
 # [test_token]
 # file = "/home/haris/m21-state/gateway.token"
 # gateway_id = "the id that belongs to the token"

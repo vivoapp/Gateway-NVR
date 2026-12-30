@@ -148,7 +148,7 @@ class Agent:
             self.refused = True
         if self.refused:                        # also when a later slow check fails for another reason
             wait = self.slow.next()
-            log.error("event=revoked_or_refused reason=%r retry_in_s=%.0f (the key is kept)", str(e), wait)
+            log.error("event=revoked_or_refused reason=%r retry_in_s=%.0f (the key is kept)", e.full, wait)
             self.report(REVOKED, str(e))
             return wait
         wait = self.fast.next()
@@ -159,7 +159,7 @@ class Agent:
             self.report(CLOCK_WRONG, f"difference to Vivo Control: {off}")
             return wait
         log.warning("event=%s reason=%r retry_in_s=%.1f", "connection_lost" if was_up else "not_connected",
-                    str(e), wait)
+                    e.full, wait)
         self.report(OFFLINE, str(e))
         return wait
 

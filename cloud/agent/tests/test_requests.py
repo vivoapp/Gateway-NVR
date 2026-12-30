@@ -1,7 +1,9 @@
 """Enrollment, tickets and rotation requests, against the mock server and its rules."""
 import base64
+import http.server
 import json
 import logging
+import threading
 
 import jwt
 import pytest
@@ -21,8 +23,8 @@ def test_confirmed_values():
     """Written out on purpose: the mock server uses protocol.py too, so it would not notice a wrong value."""
     assert (p.ENROLL_PATH, p.TICKET_PATH, p.ROTATE_PATH, p.CABLE_PATH) == (
         "/api/gateway/v1/enroll", "/api/gateway/v1/tickets", "/api/gateway/v1/keys/rotate", "/cable")
-    assert (p.CLOCK_SKEW, p.REPLAYED, p.KEY_REVOKED, p.GATEWAY_DISABLED, p.TICKET_INVALID, p.SERVER_TIME) == (
-        "clock_skew", "replayed", "key_revoked", "gateway_disabled", "ticket_invalid", "server_time")
+    assert (p.CLOCK_SKEW, p.REPLAYED, p.KEY_REVOKED, p.KEY_RETIRING, p.GATEWAY_DISABLED, p.TICKET_INVALID) == (
+        "clock_skew", "replayed", "key_revoked", "key_retiring", "gateway_disabled", "ticket_invalid")
     t = p.Timing()
     assert (t.ping_interval, t.missed_pings, t.health_interval) == (3, 3, 30)
     assert (t.backoff_initial, t.backoff_max, t.jitter, t.stable_after) == (1, 60, 0.2, 60)
@@ -30,6 +32,73 @@ def test_confirmed_values():
     payload = rotate_payload("g", "PEM", 5.5)
     assert len(payload.pop("nonce")) == 22
     assert payload == {"iss": "g", "aud": "vivo-rails", "purpose": "rotate", "iat": 5, "public_key": "PEM"}
+
+
+@pytest.fixture
+def server():
+    """Answers with what a test puts into `answers` and keeps what it was sent. Knows nothing of protocol.py."""
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            fake.seen.append((self.path, self.headers["Content-Type"], json.loads(body)))
+            status, answer = fake.answers.pop(0)
+            data = answer if isinstance(answer, bytes) else json.dumps(answer).encode()
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *_):
+            pass
+    fake = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    fake.seen, fake.answers, fake.url = [], [], f"http://127.0.0.1:{fake.server_port}"
+    thread = threading.Thread(target=fake.serve_forever, args=(0.02,))
+    thread.start()
+    yield fake
+    fake.shutdown()
+    thread.join()
+    fake.server_close()
+
+
+def test_the_requests_as_the_rails_side_described_them(server):
+    """Yosef, 30 December 2026. Every name is written out here."""
+    key, now = SoftwareSigner.generate(), 1798620000.9
+    api = Api(server.url, clock=lambda: now)
+    server.answers = [(201, {"kid": key.kid}), (200, {"ticket": "vgt_fake-ticket", "expires_at": "2026-12-30T10:00:00Z"})]
+    assert api.enroll("gw-1", "FAKE-CODE", key.public_pem) == key.kid
+    assert api.ticket(key, "gw-1") == "vgt_fake-ticket"
+    enroll_, ticket = server.seen
+    assert enroll_ == ("/api/gateway/v1/enroll", "application/json", {
+        "gateway_id": "gw-1", "code": "FAKE-CODE", "algorithm": "ES256", "public_key": key.public_pem})
+    assert key.public_pem.startswith("-----BEGIN PUBLIC KEY-----\n")
+    assert ticket[:2] == ("/api/gateway/v1/tickets", "application/json") and set(ticket[2]) == {"jws"}
+    header, payload, signature = [base64.urlsafe_b64decode(x + "==") for x in ticket[2]["jws"].split(".")]
+    header, payload = json.loads(header), json.loads(payload)
+    assert (header["alg"], header["kid"]) == ("ES256", key.kid) and set(header) == {"alg", "typ", "kid"}
+    assert len(payload.pop("nonce")) == 22 and len(signature) == 64 and "=" not in ticket[2]["jws"]
+    assert payload == {"iss": "gw-1", "aud": "vivo-rails", "purpose": "ticket", "iat": 1798620000}
+
+
+@pytest.mark.parametrize("inside", [True, False])
+def test_the_errors_as_the_rails_side_described_them(server, inside):
+    error = {"code": "clock_skew", "message": "text", "correlation_id": "0b9c-41"}
+    # They did not say where server_time is: both places work.
+    server.answers = [(401, {"error": {**error, "server_time": 1798620000}} if inside else
+                       {"error": error, "server_time": 1798620000})]
+    with pytest.raises(ApiError) as e:
+        Api(server.url).ticket(SoftwareSigner.generate(), "gw-1")
+    e = e.value
+    assert (e.code, e.status, e.server_time, e.correlation_id) == ("clock_skew", 401, 1798620000, "0b9c-41")
+    assert "0b9c-41" in e.full and "0b9c-41" not in str(e)      # str() goes into the status, which must stay the same
+
+
+@pytest.mark.parametrize("answer", [b"<html>", b"", [], {}, {"error": "text"}, {"error": {"code": 5}},
+                                    {"error": {"code": "x y", "correlation_id": "a\nb"}}])
+def test_an_error_in_another_form(server, answer):
+    server.answers = [(422, answer)]
+    with pytest.raises(ApiError) as e:
+        Api(server.url).ticket(SoftwareSigner.generate(), "gw-1")
+    assert (e.value.code, e.value.full) == ("unknown_error", "unknown_error (HTTP 422)")
 
 
 def refused(call, *args):
@@ -47,7 +116,7 @@ def cfg(state_dir, mock):
 def test_enroll_command(cfg, mock, gateway, state_dir, capsys, caplog):
     caplog.set_level(logging.DEBUG)
     gateway_id, code = mock.new_code()
-    assert enroll(cfg, False, lambda: f" {code}\n") == 0
+    assert enroll(cfg, False, lambda: f" {code}\n", gateway_id) == 0
     out = capsys.readouterr().out
     kid = gateway().signer().kid
     assert gateway().status() == idn.Status(idn.ENROLLED, gateway_id, kid)
@@ -59,11 +128,42 @@ def test_enroll_command(cfg, mock, gateway, state_dir, capsys, caplog):
 
 def test_failed_enrollment_keeps_the_key_for_the_next_code(cfg, mock, gateway):
     with pytest.raises(AgentError, match="invalid_code.*new one"):
-        enroll(cfg, False, lambda: "wrong-code")
+        enroll(cfg, False, lambda: "wrong-code", "mock-gw-1")
     kid = gateway().status().kid
     assert gateway().status().state == idn.PENDING
-    enroll(cfg, False, lambda: mock.new_code()[1])
+    enroll(cfg, False, lambda: mock.new_code("mock-gw-1")[1], "mock-gw-1")
     assert gateway().signer().kid == kid
+
+
+@pytest.mark.parametrize("gateway_id", [None, "", "gw 1", "gw-1\n", "x" * 65])
+def test_enroll_needs_the_gateway_id_before_anything_is_sent(cfg, mock, state_dir, gateway_id):
+    with pytest.raises(AgentError, match="--gateway-id"):
+        enroll(cfg, False, lambda: pytest.fail("asked for the code"), gateway_id)
+    assert mock.requests == [] and not list(state_dir.glob("key-*"))
+
+
+@pytest.mark.parametrize("code", ["", " \n", "ab cd", "\x16", "\x1b[200~abcd", "abcd\u00e9"])
+def test_a_badly_pasted_code_is_not_sent(cfg, mock, code, capsys):
+    with pytest.raises(AgentError, match="no code given|Nothing was sent"):
+        enroll(cfg, False, lambda: code, "gw-1")
+    assert mock.requests == [] and "abcd" not in capsys.readouterr().out
+
+
+def test_a_code_for_another_gateway(cfg, mock, gateway):
+    with pytest.raises(AgentError, match="invalid_code"):
+        enroll(cfg, False, lambda: mock.new_code("gw-1")[1], "gw-2")
+    assert gateway().status().state == idn.PENDING
+
+
+@pytest.mark.parametrize("answer, words", [({}, "no key id"), ({"kid": None}, "no key id"), ({"kid": "a\nb"}, "no key id"),
+                                           (b"<html>", "no key id"), ({"kid": "other"}, "the key id other")])
+def test_enroll_answer_without_our_key_id(server, state_dir, gateway, answer, words):
+    """The code is used up, so the key must be kept. But it is not used on a guess."""
+    server.answers = [(200, answer)]
+    with pytest.raises(AgentError, match=f"accepted the code.*{words}.*Do not run this again"):
+        enroll(Config(state_dir, server.url), False, lambda: "FAKE-CODE", "gw-1")
+    assert gateway().status().state == idn.PENDING and len(server.seen) == 1
+    assert len(list(state_dir.glob("key-*"))) == 1
 
 
 @pytest.mark.parametrize("fault", ["lost request", "lost answer"])
@@ -71,21 +171,21 @@ def test_enrollment_with_a_lost_message(cfg, mock, gateway, fault):
     gateway_id, code = mock.new_code()
     mock.faults[p.ENROLL_PATH] = [fault]
     with pytest.raises(AgentError, match="new one"):
-        enroll(cfg, False, lambda: code)
+        enroll(cfg, False, lambda: code, gateway_id)
     assert len(mock.requests) == 1                              # the code is sent once, never again by itself
-    enroll(cfg, False, lambda: mock.new_code(gateway_id)[1])
+    enroll(cfg, False, lambda: mock.new_code(gateway_id)[1], gateway_id)
     assert gateway().status().state == idn.ENROLLED
 
 
 def test_code_works_once_and_for_24_hours(mock):
     api, key = Api(mock.url), SoftwareSigner.generate()
-    _, code = mock.new_code()
-    api.enroll(code, key.public_pem)
-    assert refused(api.enroll, code, key.public_pem) == (401, "invalid_code")
-    _, code = mock.new_code()
+    name, code = mock.new_code()
+    assert api.enroll(name, code, key.public_pem) == key.kid
+    assert refused(api.enroll, name, code, key.public_pem) == (401, "invalid_code")
+    name, code = mock.new_code()
     now = mock.clock()
     mock.clock = lambda: now + 24 * 3600 + 5
-    assert refused(api.enroll, code, key.public_pem) == (401, "invalid_code")
+    assert refused(api.enroll, name, code, key.public_pem) == (401, "invalid_code")
 
 
 def test_register_again_after_a_lost_key(cfg, mock, gateway, state_dir, registered):
@@ -102,7 +202,7 @@ def test_register_again_after_a_lost_key(cfg, mock, gateway, state_dir, register
 # ---- tickets ------------------------------------------------------------------------------------
 @pytest.fixture
 def post(mock):
-    return lambda token: Api(mock.url)._post(p.TICKET_PATH, token.encode(), p.TICKET_CONTENT_TYPE)
+    return lambda token: Api(mock.url)._post(p.TICKET_PATH, {p.TICKET_REQUEST: token})
 
 
 def test_replayed_request_is_refused(mock, gateway, registered, post):
@@ -110,7 +210,7 @@ def test_replayed_request_is_refused(mock, gateway, registered, post):
     assert post(token)["ticket"]
     assert refused(post, token) == (401, "replayed")
     now = mock.clock()
-    mock.clock = lambda: now + 59                               # still inside the time window
+    mock.clock = lambda: now + 55                               # still inside the time window
     assert refused(post, token) == (401, "replayed")
 
 
@@ -230,8 +330,8 @@ def test_rotation_request_is_signed_by_both_keys(mock, gateway, registered):
     payload = rotate_payload(registered, new.public_pem, mock.clock())
 
     def send(a, b, other=payload):
-        body = {p.ROTATE_BY_OLD: compact_jws(a, payload), p.ROTATE_BY_NEW: compact_jws(b, other)}
-        return api._post(p.ROTATE_PATH, json.dumps(body).encode(), "application/json")
+        return api._post(p.ROTATE_PATH, {p.ROTATE_BY_OLD: compact_jws(a, payload),
+                                         p.ROTATE_BY_NEW: compact_jws(b, other)})
     assert refused(send, new, new) == (401, "unknown_key")
     assert refused(send, old, old) == (401, "invalid_signature")
     assert refused(send, old, third) == (401, "invalid_signature")

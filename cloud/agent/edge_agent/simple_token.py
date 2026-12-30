@@ -1,8 +1,8 @@
-"""TEST ONLY, to be deleted: connect with the simple gateway token that Vivo Control accepts today.
+"""TEST ONLY, to be deleted: connect with the simple gateway token that Vivo Control also accepts.
 
-Vivo Control has no enrollment and no tickets yet. With this the connection, the health report and the reconnects can
-be tried on the develop server before that. The token is a password that an admin issues: it is used again for every
-connection. It is read from a file that only the agent's user can read, and never logged.
+Used on 29 December 2026, before Vivo Control had enrollment and tickets, to try the connection, the health report and
+the reconnects on the develop server. Not needed for an enrolled gateway. The token is a password that an admin issues:
+it is used again for every connection. It is read from a file that only the agent's user can read, and never logged.
 
 It is off unless `[test_token]` is in config.toml. To remove it: this file, tests/test_simple_token.py, and what
 `grep -rn test_token` finds.

@@ -84,7 +84,8 @@ def test_rotation_cut_before_every_line(tmp_path, mock):
         gateway_id, code = mock.new_code(name)
         gateway = open_gateway(folder)
         key = gateway.prepare_key()
-        gateway.activate_pending(key.kid, Api(mock.url).enroll(code, key.public_pem))
+        assert Api(mock.url).enroll(gateway_id, code, key.public_pem) == key.kid
+        gateway.activate_pending(key.kid, gateway_id)
         return folder, key.kid
 
     def one(line):

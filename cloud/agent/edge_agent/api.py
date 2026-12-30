@@ -18,6 +18,7 @@ from .keystore import Signer
 
 MAX_ANSWER = 64 * 1024
 _CODE = re.compile(r"[a-z][a-z0-9_]{0,39}")
+_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _TICKET = re.compile(r"[!-~]{1,4096}")
 
 
@@ -42,9 +43,9 @@ class Api:
         self.timeout = timeout
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
 
-    def _post(self, path: str, body: bytes, content_type: str) -> dict:
-        request = urllib.request.Request(self.base_url + path, data=body, method="POST", headers={
-            "Content-Type": content_type, "Accept": "application/json", "User-Agent": "vivo-edge-agent"})
+    def _post(self, path: str, body: dict) -> dict:
+        request = urllib.request.Request(self.base_url + path, data=json.dumps(body).encode(), method="POST", headers={
+            "Content-Type": "application/json", "Accept": "application/json", "User-Agent": "vivo-edge-agent"})
         try:
             try:
                 with self._opener.open(request, timeout=self.timeout) as answer:
@@ -62,29 +63,36 @@ class Api:
             fields = {}
         if 200 <= status < 300:
             return fields
-        code, server_time = fields.get(p.ERROR_FIELD), fields.get(p.SERVER_TIME)
         if status >= 500 or not 400 <= status:
             raise Unreachable(f"HTTP {status}")
+        error = fields.get(p.ERROR_FIELD)
+        if not isinstance(error, dict):
+            error = {}
+        code, correlation_id = error.get(p.ERROR_CODE), error.get(p.ERROR_CORRELATION_ID)
+        server_time = error.get(p.SERVER_TIME, fields.get(p.SERVER_TIME))       # in the error or beside it
         raise ApiError(code if isinstance(code, str) and _CODE.fullmatch(code) else "unknown_error", status,
-                       server_time if type(server_time) in (int, float) else None)
+                       server_time if type(server_time) in (int, float) else None,
+                       correlation_id if isinstance(correlation_id, str) and _ID.fullmatch(correlation_id) else None)
 
-    def enroll(self, code: str, public_pem: str) -> str:
-        """Send the public key with the one-time code. Returns the gateway id."""
-        body = json.dumps({p.ENROLL_CODE: code, p.ENROLL_PUBLIC_KEY: public_pem}).encode()
-        gateway_id = self._post(p.ENROLL_PATH, body, "application/json").get(p.ENROLL_GATEWAY_ID)
-        if not isinstance(gateway_id, str) or not gateway_id:
-            raise Unreachable("the answer has no gateway id")
-        return gateway_id
+    def enroll(self, gateway_id: str, code: str, public_pem: str) -> str | None:
+        """Send the public key with the one-time code. Returns the key id that Vivo Control registered.
+
+        None: the code was accepted, but the answer holds no key id.
+        """
+        kid = self._post(p.ENROLL_PATH, {p.ENROLL_GATEWAY_ID: gateway_id, p.ENROLL_CODE: code,
+                                         p.ENROLL_ALGORITHM: p.ALG, p.ENROLL_PUBLIC_KEY: public_pem}
+                         ).get(p.ENROLL_KEY_ID)
+        return kid if isinstance(kid, str) and _ID.fullmatch(kid) else None
 
     def ticket(self, signer: Signer, gateway_id: str) -> str:
         """A ticket for one connection. Use it at once: it works once, for 60 seconds."""
-        body = compact_jws(signer, ticket_payload(gateway_id, self.clock())).encode()
-        ticket = self._post(p.TICKET_PATH, body, p.TICKET_CONTENT_TYPE).get(p.TICKET_FIELD)
+        jws = compact_jws(signer, ticket_payload(gateway_id, self.clock()))
+        ticket = self._post(p.TICKET_PATH, {p.TICKET_REQUEST: jws}).get(p.TICKET_FIELD)
         if not isinstance(ticket, str) or not _TICKET.fullmatch(ticket):
             raise Unreachable("the answer has no ticket")
         return ticket
 
     def rotate(self, old: Signer, new: Signer, gateway_id: str) -> None:
         payload = rotate_payload(gateway_id, new.public_pem, self.clock())
-        body = json.dumps({p.ROTATE_BY_OLD: compact_jws(old, payload), p.ROTATE_BY_NEW: compact_jws(new, payload)})
-        self._post(p.ROTATE_PATH, body.encode(), "application/json")
+        self._post(p.ROTATE_PATH, {p.ROTATE_BY_OLD: compact_jws(old, payload),
+                                   p.ROTATE_BY_NEW: compact_jws(new, payload)})

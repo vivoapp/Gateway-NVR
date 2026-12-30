@@ -15,9 +15,27 @@ ROTATE_PATH = "/api/gateway/v1/keys/rotate"
 CABLE_PATH = "/cable"                           # the ticket goes into the address: ?token=<ticket>
 CABLE_SUBPROTOCOL = "actioncable-v1-json"
 
+# Enroll: {"gateway_id", "code", "algorithm", "public_key"}. The answer holds the key id, not the gateway id.
+ENROLL_GATEWAY_ID = "gateway_id"
+ENROLL_CODE = "code"
+ENROLL_ALGORITHM = "algorithm"
+ENROLL_PUBLIC_KEY = "public_key"
+ENROLL_KEY_ID = "kid"                           # in the answer
+# Ticket: {"jws": "<signed message>"}. The answer: {"ticket": "vgt_...", "expires_at": ...}
+TICKET_REQUEST = "jws"
+TICKET_FIELD = "ticket"
+TICKET_EXPIRES = "expires_at"                   # not used: a ticket is used at once
+
+# Errors: {"error": {"code": ..., "message": ..., "correlation_id": ...}}
+ERROR_FIELD = "error"
+ERROR_CODE = "code"
+ERROR_MESSAGE = "message"
+ERROR_CORRELATION_ID = "correlation_id"         # lets the Rails side find the request in their log
 CLOCK_SKEW = "clock_skew"                       # 401, with server_time (UTC seconds)
+SERVER_TIME = "server_time"
 REPLAYED = "replayed"                           # 401
 KEY_REVOKED = "key_revoked"                     # 403
+KEY_RETIRING = "key_retiring"                   # 403
 GATEWAY_DISABLED = "gateway_disabled"           # 403
 TICKET_INVALID = "ticket_invalid"               # Action Cable disconnect, with reconnect: true
 CLOCK_WINDOW = 60                               # seconds, either way
@@ -30,16 +48,9 @@ OLD_KEY_LIFETIME = 24 * 3600                    # after a rotation, unless the n
 ACTION = "action"
 GATEWAY_ID = "gateway_id"
 
-# ---- NOT confirmed: our own names, so that the mock server and the agent can be built. ------
-# Vivo Control has none of this yet (Yosef, 29 December 2026). Expect to change them.
-ENROLL_CODE = "code"
-ENROLL_PUBLIC_KEY = "public_key"
-ENROLL_GATEWAY_ID = "gateway_id"                # in the answer
-TICKET_CONTENT_TYPE = "application/jose"        # the body is the signed message itself
-TICKET_FIELD = "ticket"                         # in the answer
-ERROR_FIELD = "error"                           # {"error": "<code>"}
-SERVER_TIME = "server_time"
-UNKNOWN_KEY = "unknown_key"                     # 401 for a kid that Rails does not know
+# ---- NOT the real names yet: rotation. It must not run against Vivo Control before these are changed. ------
+# Yosef, 30 December 2026: {"algorithm", "public_key", "old_jws", "new_jws"}, and no key in the signed payload.
+UNKNOWN_KEY = "unknown_key"                     # 401 for a kid that Rails does not know: our own name, to be asked
 ROTATE_NEW_KEY = "public_key"                   # in the signed payload
 ROTATE_BY_OLD = "signed_by_old_key"             # the same payload, signed twice
 ROTATE_BY_NEW = "signed_by_new_key"

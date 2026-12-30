@@ -24,7 +24,7 @@ from .keystore import Signer
 
 log = logging.getLogger("edge_agent")
 
-REFUSED = {p.KEY_REVOKED, p.GATEWAY_DISABLED}
+REFUSED = {p.KEY_REVOKED, p.KEY_RETIRING, p.GATEWAY_DISABLED}
 
 
 class Tickets:

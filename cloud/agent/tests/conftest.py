@@ -41,7 +41,8 @@ def registered(gateway, mock):
     """This gateway, enrolled at the mock server. Its gateway id."""
     _, code = mock.new_code("gw-1")
     key = gateway().prepare_key()
-    gateway().activate_pending(key.kid, Api(mock.url).enroll(code, key.public_pem))
+    assert Api(mock.url).enroll("gw-1", code, key.public_pem) == key.kid
+    gateway().activate_pending(key.kid, "gw-1")
     return "gw-1"
 
 

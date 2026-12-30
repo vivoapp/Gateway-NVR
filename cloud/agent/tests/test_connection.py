@@ -4,6 +4,7 @@ import http.server
 import ipaddress
 import json
 import logging
+import os
 import threading
 import time
 
@@ -15,6 +16,9 @@ from edge_agent.api import Api
 from edge_agent.cable import Cable
 from edge_agent.errors import ConnectionLost
 from helpers import FAST, HEALTH, Line, wait_until
+
+# The agent runs on Linux only. Windows refuses to replace a file while another program reads it.
+enroll_while_running = pytest.mark.skipif(os.name != "posix", reason="Windows does not replace a file that is being read")
 
 
 @pytest.fixture
@@ -103,6 +107,19 @@ def test_ticket_works_once_and_for_60_seconds(mock, registered, gateway):
 
 
 # ---- revoked ----------------------------------------------------------------------------------------
+def test_every_403_of_the_design_is_tried_slowly(mock, registered, start, monkeypatch, caplog):
+    from tools.mock_server import Problem
+
+    def no(_body):
+        raise Problem(403, "key_retiring")
+    monkeypatch.setattr(mock, "_ticket", no)
+    agent = start(timing={"slow_initial": 30, "slow_max": 30})
+    assert agent.wait_for(REVOKED)["detail"] == "key_retiring (HTTP 403)"
+    time.sleep(0.5)
+    assert len([r for r in mock.requests if r[1] == 403]) == 1
+    assert "correlation_id" in caplog.text and "retry_in_s=30 " in caplog.text
+
+
 @pytest.mark.parametrize("off, on, code", [
     (lambda m, g: m.set_revoked(g), lambda m, g: m.set_revoked(g, False), "key_revoked"),
     (lambda m, g: m.set_enabled(g, False), lambda m, g: m.set_enabled(g, True), "gateway_disabled")])
@@ -123,6 +140,7 @@ def test_revoked_then_allowed_again(mock, registered, start, gateway, caplog, of
     assert gateway().signer().kid == kid
 
 
+@enroll_while_running
 def test_registered_again_while_revoked(mock, registered, start):
     """The new key is used at once, not at the next slow check."""
     from edge_agent.__main__ import enroll
@@ -157,6 +175,7 @@ def test_wrong_clock(mock, registered, start, caplog, off):
 
 
 # ---- not able to connect: say so, and go on when it is solved -------------------------------------------
+@enroll_while_running
 def test_key_missing_then_registered_again(mock, registered, start, gateway, state_dir, caplog):
     from edge_agent.__main__ import enroll
     old = gateway().signer().kid

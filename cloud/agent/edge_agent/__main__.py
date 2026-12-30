@@ -6,6 +6,7 @@ import getpass
 import json
 import logging
 import os
+import re
 import signal
 import sys
 import tempfile
@@ -21,7 +22,7 @@ from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from . import identity as idn
 from .api import Api
 from .config import Config, load_config
-from .errors import AgentError, ApiError, Unreachable
+from .errors import AgentError, ApiError, IdentityUnreadable, Unreachable
 from .jws import compact_jws, ticket_payload
 from .keystore import FileKeyStore, Signer, SoftwareSigner
 from .protocol import Timing
@@ -29,6 +30,8 @@ from .simple_token import SimpleToken
 from .state import POSIX, STATUS_FILE, check_state_dir
 
 log = logging.getLogger("edge_agent")
+
+ENROLL_TIMEOUT = 30
 
 
 def run(cfg: Config) -> int:
@@ -42,21 +45,42 @@ def run(cfg: Config) -> int:
     return 0
 
 
-def enroll(cfg: Config, register_again: bool, read_code=None) -> int:
-    """Register this gateway with the one-time code from the admin. The code is sent once and never kept."""
+def enroll(cfg: Config, register_again: bool, read_code=None, gateway_id: str | None = None) -> int:
+    """Register this gateway with the one-time code from the admin. The code is sent once and never kept.
+
+    The code belongs to one gateway id. When registering again, the id in the record is used unless another is given.
+    """
     gateway = idn.Identity(cfg.state_dir, FileKeyStore(cfg.state_dir))
+    if gateway_id is None:
+        try:
+            record = gateway.read()
+        except IdentityUnreadable:
+            if not register_again:
+                raise
+            record = None
+        gateway_id = record.gateway_id if record else None
+    if not gateway_id or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", gateway_id):
+        raise AgentError("which gateway is this? Add --gateway-id with the id that the code was made for")
     key = gateway.prepare_key(register_again)
+    print(f"server:          {cfg.backend_url}\ngateway id:      {gateway_id}")
     print(f"key fingerprint: {key.kid}\n(compare it with what Vivo Control shows)", flush=True)
     log.info("event=enrolling fingerprint=%s", key.kid)
     code = (read_code or read_code_from_user)().strip()
     if not code:
         raise AgentError("no code given")
+    if not re.fullmatch(r"[!-~]+", code):       # nobody sees what was pasted
+        raise AgentError("the code has a space or an unreadable character in it. Nothing was sent: run this again")
+    print(f"code read ({len(code)} characters), sending it once", flush=True)
     try:
-        gateway_id = Api(cfg.backend_url).enroll(code, key.public_pem)
+        # A longer wait than usual: a lost answer costs the code.
+        kid = Api(cfg.backend_url, timeout=ENROLL_TIMEOUT).enroll(gateway_id, code, key.public_pem)
     except (ApiError, Unreachable) as e:
-        log.error("event=enrollment_failed reason=%r", str(e))
-        raise AgentError(f"not enrolled: {e}. The code may be used up: ask the admin for a new one and run this "
+        log.error("event=enrollment_failed reason=%r", e.full)
+        raise AgentError(f"not enrolled: {e.full}. The code may be used up: ask the admin for a new one and run this "
                          "command again") from None
+    if kid != key.kid:
+        raise AgentError(f"Vivo Control accepted the code, but its answer has {f'the key id {kid}' if kid else 'no key id'}"
+                         f" and ours is {key.kid}. The key is kept but not used. Do not run this again: ask the Rails side")
     gateway.activate_pending(key.kid, gateway_id)
     print(f"enrolled as {gateway_id}")
     return 0
@@ -168,6 +192,7 @@ def main(argv=None) -> int:
     ap.add_argument("--config", default=os.environ.get("EDGE_AGENT_CONFIG", "config.toml"))
     ap.add_argument("--register-again", action="store_true",
                     help="enroll: replace a lost key or an old registration with a new key")
+    ap.add_argument("--gateway-id", help="enroll: the id that the one-time code was made for")
     args = ap.parse_args(argv)
     running = args.command == "run"
     logging.basicConfig(level="INFO" if running else "WARNING", stream=sys.stdout if running else sys.stderr,
@@ -179,7 +204,7 @@ def main(argv=None) -> int:
         if running:
             return run(cfg)
         if args.command == "enroll":
-            return enroll(cfg, args.register_again)
+            return enroll(cfg, args.register_again, gateway_id=args.gateway_id)
         if args.command == "status":
             return status(cfg)
         logging.disable(logging.CRITICAL)       # the self-test removes a key on purpose; that is not an alarm

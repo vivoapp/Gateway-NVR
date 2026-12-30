@@ -2,7 +2,10 @@
 
 
 class AgentError(Exception):
-    pass
+    @property
+    def full(self) -> str:
+        """For a log line: may hold more than the text, which stays the same for the same problem."""
+        return str(self)
 
 
 class ConfigError(AgentError):
@@ -36,11 +39,16 @@ class Unreachable(AgentError):
 class ApiError(AgentError):
     """Vivo Control answered with an error code."""
 
-    def __init__(self, code: str, status: int, server_time: int | None = None):
+    def __init__(self, code: str, status: int, server_time: int | None = None, correlation_id: str | None = None):
         super().__init__(f"{code} (HTTP {status})")
         self.code = code
         self.status = status
         self.server_time = server_time
+        self.correlation_id = correlation_id
+
+    @property
+    def full(self) -> str:
+        return f"{self}, correlation_id {self.correlation_id}" if self.correlation_id else str(self)
 
 
 class Refused(AgentError):
