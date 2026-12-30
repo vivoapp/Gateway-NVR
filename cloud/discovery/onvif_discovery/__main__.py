@@ -111,6 +111,9 @@ def run_scan(args) -> int:
                               ("results.json", json.dumps(result, indent=2, ensure_ascii=False) + "\n")):
             (args.out / name).write_text(content, encoding="utf-8")
         print(f"wrote results.md, results.json and cameras.discovered.yaml to {args.out}")
+    if not args.subnet:
+        print("hint: only listed cameras were asked directly; use --subnet to find others "
+              "(for example --subnet 192.168.30.0/24)", file=sys.stderr)
     if not result["cameras"]:
         print("no camera found, and none was expected", file=sys.stderr)
         return 1

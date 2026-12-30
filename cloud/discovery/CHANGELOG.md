@@ -6,6 +6,9 @@
   and substream, `cameras.yaml` entries in the M3 format, a reason for every missing camera) and `compare` (a scan
   against the camera list configured by hand).
 - `cameras.discovered.yaml` is never empty: without a new camera it holds a comment that says why.
-- 52 automated tests with fake cameras.
+- After review: the scan prints a hint when `--subnet` is not used, because an unlisted camera is then not found behind the
+  gateway's firewall; the README's first scan uses `--subnet`. The generated entries say to copy only what is below the
+  `cameras:` line. The README explains `site.main_upload_cameras` and saves results in a root-only folder, not in `/tmp`.
+- 54 automated tests with fake cameras.
 - First run on the reference gateway (28 December 2026): 9 of 10 cameras discovered and equal to `cameras.yaml`; ONVIF
   turned off on one camera is reported correctly. Open: cam05, offline since 24 December (docs/M4_TEST_REPORT.md).

@@ -7,6 +7,8 @@ import re
 _PLAIN = re.compile(r"[A-Za-z/][A-Za-z0-9_./-]*|\d+\.\d+\.\d+\.\d+")
 _NOT_TEXT = {"true", "false", "yes", "no", "on", "off", "null", "y", "n"}
 QUOTED = ("model", "firmware", "notes")         # quoted in M3's file too
+# Below the `cameras:` line on purpose: with a second `cameras:` in cameras.yaml, YAML silently keeps only the last one.
+COPY_BELOW = "# Copy only the entries below this line. A second 'cameras:' line would replace the existing camera list.\n"
 
 
 def describe(p: dict) -> str:
@@ -45,7 +47,7 @@ def yaml_entries(result: dict, include_known: bool = False) -> str:
         if cam["serial"]:
             lines.insert(1, f"    # serial number {cam['serial']}")      # M3 has no field for it
         blocks.append("\n".join(lines))
-    return "cameras:\n" + "\n\n".join(blocks) + "\n" if blocks else ""
+    return "cameras:\n" + COPY_BELOW + "\n\n".join(blocks) + "\n" if blocks else ""
 
 
 def why_no_entries(result: dict) -> str:

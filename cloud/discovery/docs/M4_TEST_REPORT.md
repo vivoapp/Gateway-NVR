@@ -1,6 +1,6 @@
 # M4 ONVIF discovery: test report
 
-29 December 2026 · Haris H · **PC tests: pass. Gateway run of 28 December: 9 of 10 cameras pass; cam05 was already offline.**
+30 December 2026 · Haris H · **PC tests: pass. Gateway run of 28 December: 9 of 10 cameras pass; cam05 was already offline.**
 
 ## Summary
 
@@ -8,12 +8,14 @@
   listed with the right reason.
 - **Open, not an M4 problem:** cam05 (192.168.30.205) has been offline since 24 December, before this test (known issue,
   confirmed by Izzatullokh on 28 and 29 December). The tool correctly listed it as not discovered, with the reason.
-- **PC, fake cameras:** 52 of 52 automated tests pass on Windows and on Linux, over real HTTP and UDP.
+- **Found in review:** a scan without `--subnet` cannot find an unlisted camera on the gateway, because the firewall drops
+  its reply. The tool now prints a hint and the README's first scan uses `--subnet`. **Open:** a real `--subnet` scan.
+- **PC, fake cameras:** 54 of 54 automated tests pass on Windows and on Linux, over real HTTP and UDP.
 
 | System | Python | Result |
 |---|---|---|
-| Windows 10 | 3.13 | 52 of 52 pass |
-| Ubuntu 24.04.5, x86_64 (Docker container on the PC) | 3.12.3 | 52 of 52 pass, none skipped |
+| Windows 10 | 3.13 | 54 of 54 pass |
+| Ubuntu 24.04.5, x86_64 (Docker container on the PC) | 3.12.3 | 54 of 54 pass, none skipped |
 
 ## Written scope
 
@@ -31,14 +33,17 @@ Run on the reference gateway by Izzatullokh.
 
 | Item | Result |
 |---|---|
-| Recorder version | **To fill in** (Izzatullokh) |
+| Versions | Frigate 0.18.0, go2rtc 1.9.14. The recorder itself has no release number yet |
 | `scan`: cameras discovered of 10 | 9. cam05: "no answer on ports 80 and 554: switched off, unplugged or a wrong address" |
 | `compare`: cameras matching of 10 | 9, no differences. cam05 fails because it was not discovered |
 | Camera with ONVIF turned off (cam10): reason shown | "a device answers on port 80 but not with ONVIF (Remote end closed connection without response); video port 554 is open: ONVIF is turned off or not supported" |
 | ONVIF turned on again (`scan --no-login`) | cam10 is seen again; 9 of 10 seen |
-| Multicast replies through the firewall | Not known: the results do not show whether a camera answered the multicast or the direct question |
+| Multicast replies through the firewall | Dropped. 192.168.30.104, a device not in `cameras.yaml`, answered every scan; the firewall log shows its blocked replies (source port 3702), so the results do not mention it (found by Izzatullokh) |
 
 ### Camera models
+
+As read on 28 December 2026. The main streams were changed to 750 kbps on 30 December, so the main stream's bitrate below is
+the setting from before that change.
 
 | Make and model | Firmware | ONVIF | Main stream | Substream | Problems |
 |---|---|---|---|---|---|
@@ -56,5 +61,5 @@ all 9 are the same as in `cameras.yaml`, and the recorder's `gen_config.py` acce
 
 - **cam05:** offline since 24 December, repair expected around 4 January 2027 (date not confirmed). Once Izzatullokh
   confirms that it is back, run `scan` and `compare` again for 10 of 10.
-- The recorder version of the gateway run.
+- **Unlisted camera:** Izzatullokh runs a `--subnet` scan on the gateway to confirm that an unlisted device is found.
 - Adding a camera that is not in `cameras.yaml` has been tested with fake cameras only.

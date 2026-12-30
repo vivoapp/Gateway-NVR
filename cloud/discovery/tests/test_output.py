@@ -1,6 +1,7 @@
 """Main/sub choice, the cameras.yaml format, the comparison with M3, secrets and the command line."""
 import importlib.util
 import json
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -111,6 +112,14 @@ def test_the_entries_file_says_why_it_has_no_entries(lab):
     assert "could not be read completely: 1. See results.md" in output.why_no_entries(lab.result)
 
 
+def test_the_entries_warn_against_copying_the_cameras_line(lab):
+    lab.camera(A)
+    lab.scan(hosts=[A], credentials="TESTCAM")
+    first, note, entry = output.yaml_entries(lab.result).splitlines()[:3]
+    assert first == "cameras:" and entry == "  - id: cam01"
+    assert note.startswith("# Copy only the entries below this line")
+
+
 def configured(**changes):
     return {"site": {"hwaccel": "preset-intel-qsv-h265"}, "cameras": [{
         "id": "cam01", "name": "VIVO-CAM-01", "host": A, "port": 554, "main_path": "/media/live/1/1",
@@ -160,7 +169,7 @@ def run(lab, site, *more):
 
 
 def test_command_line_scan_then_compare(lab, site, capsys, monkeypatch):
-    monkeypatch.setattr(cli.Options, "discovery_seconds", 0.2)
+    monkeypatch.setattr(cli, "Options", partial(cli.Options, discovery_seconds=0.2))
     lab.camera(A, answers_discovery=False, serial=PASSWORD.replace("&", "&amp;"))      # a camera that repeats the password
     before = (site / "cameras.yaml").read_bytes()
     entries = site / "out" / "cameras.discovered.yaml"
@@ -178,7 +187,7 @@ def test_command_line_scan_then_compare(lab, site, capsys, monkeypatch):
 
 
 def test_command_line_exit_codes(lab, site, capsys, monkeypatch):
-    monkeypatch.setattr(cli.Options, "discovery_seconds", 0.2)
+    monkeypatch.setattr(cli, "Options", partial(cli.Options, discovery_seconds=0.2))
     assert run(lab, site) == 1                                                        # the camera is not there
     lab.camera(A, answers_discovery=False)
     (site / "secrets.env").unlink()
@@ -186,6 +195,20 @@ def test_command_line_exit_codes(lab, site, capsys, monkeypatch):
     assert run(lab, site, "--no-login") == 0                                          # needs no secrets file
     (site / "bad.json").write_text("[]")
     assert cli.main(["compare", str(site / "bad.json"), "--cameras", str(site / "cameras.yaml")]) == 2
+
+
+def test_command_line_hints_at_subnet_when_unlisted_cameras_were_not_asked(lab, site, capsys, monkeypatch):
+    monkeypatch.setattr(cli, "Options", partial(cli.Options, discovery_seconds=0.4, discovery_port=lab.udp,
+                                                rtsp_port=lab.rtsp))
+    lab.camera(A)
+    lab.camera(B)                                                                     # not in cameras.yaml
+    hint = "only listed cameras were asked directly; use --subnet to find others"
+    assert run(lab, site, "--no-login") == 0
+    shown = capsys.readouterr()
+    assert hint in shown.err and B not in shown.out
+    assert run(lab, site, "--no-login", "--subnet", "127.0.0.8/29") == 0
+    shown = capsys.readouterr()
+    assert hint not in shown.err and B in shown.out
 
 
 @pytest.mark.parametrize("args", [["--subnet", "10.0.0.0/8"], ["--subnet", "8.8.8.0/24"], ["--hosts", "nonsense"],
