@@ -10,25 +10,28 @@ Results: [`docs/M21_TEST_REPORT.md`](docs/M21_TEST_REPORT.md).
 
 | Part | State |
 |---|---|
-| Connection, health report, reconnect, refusal | Work on the real gateway against the develop server (29 December 2026), with the simple test token |
-| Key store and signing | Self-test passes on the real gateway |
-| Enrollment, tickets, rotation | Written, tested on a PC against the mock server only. Vivo Control does not have them yet, and that work waits for approval |
+| Enrollment, tickets, connection with a ticket | Work on the real gateway against the develop server (30 December 2026) |
+| Health report, reconnect, refusal | Work on the real gateway against the develop server (29 December 2026), with the simple test token |
+| Key store and signing | Self-test passes on the real gateway; Vivo Control accepts our key id and signatures |
+| Key rotation | Written, tested on a PC against the mock server only. **Must not run against Vivo Control yet**: the names in the request are still ours |
 | Internet cuts, reboots, wrong clock, update and rollback | Simulated on a PC. Still to do on a gateway |
 | systemd service, user and folder set-up | Not written yet; waits for the fixed user id and the folder's mode |
 | Index delivery, video relay, TPM key | Not part of this |
 
 **Names that are still ours.** `edge_agent/protocol.py` has two parts: values the Rails side confirmed, and names we
-had to choose so that something could be built (request and answer fields, the code for an unknown key). The second
-part will change.
+had to choose. Only the rotation is left in the second part (its request fields, and the code for an unknown key). The
+real request has `algorithm`, `public_key`, `old_jws` and `new_jws`, and no key in the signed payload. Until that is
+changed, keep `rotation_days` at 90: the first rotation of a gateway is due that long after its enrollment.
 
 **Settings from the Rails side.** The channel is `Watch::GatewayChannel` and the health report goes to its action
 `health`. Both are in `config.toml`. Action Cable picks the channel's method by the `action` field, so another kind of
 message later needs another action name, not another connection.
 
-**Test only: the simple token.** Vivo Control accepts a simpler token from an admin today
+**Test only: the simple token.** Vivo Control also accepts a simpler token from an admin
 (`/cable?token=<gateway token>`). With `[test_token]` in `config.toml` the agent uses that in place of the key and the
-tickets, so that the connection, the health report and the reconnects can be tried on the develop server. It is off by
-default and will be removed; `edge_agent/simple_token.py` says how.
+tickets. It was needed before Vivo Control had tickets. It is off by default and will be removed;
+`edge_agent/simple_token.py` says how. Vivo Control uses the same kind of token for `/api/cam/v1` (events, clips, audit),
+which this agent does not call.
 
 ## Files
 
@@ -65,7 +68,7 @@ default and will be removed; `edge_agent/simple_token.py` says how.
 | No internet, server down, connection closed, no ping for 9 s | New ticket and new try after 1, 2, 4 ... 60 s, plus up to 20% |
 | Connected for 60 s or longer before that | The waiting starts at 1 s again |
 | `ticket_invalid` | The same: get a new ticket |
-| `reconnect: false`, `key_revoked`, `gateway_disabled` | Logs "revoked or refused", keeps the key, tries again after 10, 20, 40, 60 minutes, or at once after a new enrollment |
+| `reconnect: false`, `key_revoked`, `key_retiring`, `gateway_disabled` | Logs "revoked or refused", keeps the key, tries again after 10, 20, 40, 60 minutes, or at once after a new enrollment |
 | `clock_skew` | Logs the difference, status "clock wrong". Never changes the clock |
 | Key missing, not enrolled | Reports it and looks again every 30 s, so a new enrollment is picked up without a restart |
 | The recorder's health service does not answer | Stays connected and sends no health report until it is back; Vivo Control will show the gateway as offline after 90 s |
@@ -80,7 +83,7 @@ needs `websockets` in the pinned version (Ubuntu's own package is too old).
 
 ```bash
 cp config.example.toml config.toml
-python3 -m edge_agent enroll       # asks for the one-time code; it is never an option on the command line
+python3 -m edge_agent enroll --gateway-id THE-GATEWAY-ID       # asks for the one-time code, never on the command line
 python3 -m edge_agent run          # the service
 python3 -m edge_agent status       # exit code 0, 1 = key missing or identity unreadable, 2 = other error
 python3 -m edge_agent self-test    # the whole key path on the real disk, with a throw-away key
@@ -95,23 +98,15 @@ python -m tools.mock_server        # prints the settings for config.toml and a o
 ```
 
 In a second terminal: put the printed settings into `config.toml` with a `state_dir` of your own (mode 700), then
-`enroll`, `run`. In the first terminal type `drop`, `revoke`, `reinstate`, `disable`, `enable` or `state`.
+`enroll --gateway-id mock-gw-1`, `run`. In the first terminal type `drop`, `revoke`, `reinstate`, `disable`, `enable` or
+`state`.
 
 ## On a gateway without sudo
 
 Use a folder of your own. Do not switch the branch of `/opt/vivo-cloud/Gateway-NVR`: the running uploader uses it.
 
-```bash
-mkdir -m 700 ~/m21-state
-cd ~/m21-agent                     # a copy of this folder
-sed "s|/data/vivo-agent|$HOME/m21-state|" config.example.toml > config.toml
-python3 -m edge_agent self-test
-```
-
-### Against the develop server, with the simple token
-
-Tell the group first: it is a new outbound connection. On the PC, in the root of the repository, get the packages for
-the gateway (nothing is installed there) and copy both folders:
+On the PC, in the root of the repository, get the packages for the gateway (nothing is installed there) and copy both
+folders:
 
 ```bash
 python -m pip install --target ../m21-packages --platform manylinux2014_x86_64 --python-version 3.12 --only-binary=:all: -r cloud/agent/requirements.txt
@@ -119,22 +114,33 @@ scp -r ../m21-packages haris@GATEWAY:
 scp -r cloud/agent haris@GATEWAY:m21-agent
 ```
 
-On the gateway, after the steps above. Put the token into the file with an editor, never on a command line:
+On the gateway:
 
 ```bash
-cat >> config.toml <<X
-[test_token]
-file = "$HOME/m21-state/gateway.token"
-gateway_id = "THE-GATEWAY-ID"
-X
-install -m 600 /dev/null ~/m21-state/gateway.token
-nano ~/m21-state/gateway.token
+mkdir -m 700 ~/m21-state
+cd ~/m21-agent
+sed "s|/data/vivo-agent|$HOME/m21-state|" config.example.toml > config.toml
 export PYTHONPATH=~/m21-packages
+python3 -m edge_agent self-test
+python3 -m edge_agent status
+date -u; curl -sI https://develop.vivocontrol.com | grep -i ^date      # the two times must agree
+```
+
+### Enroll
+
+Needs a one-time code from the admin (24 hours, works once). Only when the self-test passed and the status is
+`not enrolled`:
+
+```bash
+python3 -m edge_agent enroll --gateway-id THE-GATEWAY-ID
 python3 -m edge_agent run          # Ctrl+C stops it
 ```
 
-Good: `event=connected`, and Vivo Control shows the gateway as online. Afterwards delete `gateway.token` and ask the
-admin to cancel the token.
+Good: `enrolled as ...`, then `event=connected`. If `enroll` fails, do not run it again before reading the message: the
+code may be used up. The error holds a `correlation_id`, with which the Rails side can find the request.
+
+From then on `~/m21-state` holds the gateway's key. If it is deleted, the gateway has to be registered again with a new
+code. `vivocontrol-n150` is enrolled this way since 30 December 2026.
 
 ## Planned way to run
 

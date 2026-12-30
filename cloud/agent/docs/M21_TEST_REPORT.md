@@ -1,22 +1,24 @@
 # M21 Edge Agent: test report
 
-29 December 2026 · Haris H · **PC tests: pass. First run on the real gateway against the develop server: pass, with the
-simple test token. Enrollment, tickets and key rotation: tested against our mock server only.**
+29 December 2026 (updated 30 December 2026) · Haris H · **PC tests: pass. Real gateway against the develop server:
+enrollment, tickets, connection, reconnect and refusal pass. Key rotation: tested against our mock server only.**
 
 ## Summary
 
-- **Real gateway and real develop server:** the agent connected, sent a health report every 30 seconds, reconnected
-  about 1 second after a drop, and stopped fast retries when its token was cancelled. Yosef confirmed the server side.
-- **PC, mock server:** 183 of 183 automated tests pass on Linux. On Windows 176 pass and 7 are skipped, because they check
-  Linux file permissions.
-- **Not possible yet:** enrollment, tickets and rotation against Vivo Control. It does not have them, and the work waits
-  for Simon's approval. Some field names in our code are therefore our own and will change (`edge_agent/protocol.py`).
+- **30 December, real enrollment:** `vivocontrol-n150` was enrolled at `develop.vivocontrol.com` with a one-time code, on
+  the first try, and connected three times, each time with a new ticket.
+- **29 December, connection:** with a simple test token the agent sent a health report every 30 seconds, reconnected about
+  1 second after a drop, and stopped fast retries when its token was cancelled. Yosef confirmed the server side.
+- **PC, mock server:** 211 of 211 automated tests pass on Linux. On Windows 202 pass and 9 are skipped, because
+  they need Linux file permissions, or replace a file while it is being read, which Windows refuses.
+- **Next:** key rotation. Vivo Control has it since 30 December, but the names in our request are still our own
+  (`edge_agent/protocol.py`).
 - **Still to do on a gateway:** internet cuts, reboots, a wrong clock, an update with a rollback (see "Still open").
 
 | System | Python | Result |
 |---|---|---|
-| Windows 10 | 3.13.7 | 176 pass, 7 skipped |
-| Linux, x86_64 (Docker container on the PC, normal user) | 3.12.16 | 183 of 183 pass, none skipped |
+| Windows 10 | 3.13.7 | 202 pass, 9 skipped |
+| Linux, x86_64 (Docker container on the PC, normal user) | 3.12.16 | 211 of 211 pass, none skipped |
 
 ## Written scope
 
@@ -26,23 +28,59 @@ simple test token. Enrollment, tickets and key rotation: tested against our mock
 |---|---|---|
 | 5 internet cuts | Pass, 5 of 5 (3 closed connections, 2 silent lines) | One drop made by the server: pass. **Open**: real internet cuts |
 | 5 reboots | Pass, 5 of 5 (the process is killed and started again) | **Open** |
-| Clean refusal | Pass: revoked key and disabled gateway, the key is kept | Pass with a cancelled test token |
+| Clean refusal | Pass: revoked key, retiring key and disabled gateway, the key is kept | Pass with a cancelled test token. **Open**: with an enrolled key |
 | No listening port | Pass: read from the Linux kernel during the cuts | **Open** |
-| Valid ticket accepted, replay refused | Pass | Not possible yet |
-| Rotation, with a power cut at every step | Pass: cut before every line that changes something, more than 400 cuts | Not possible yet |
+| Valid ticket accepted, replay refused | Pass | Valid ticket: pass, 3 of 3. **Open**: replay |
+| Rotation, with a power cut at every step | Pass: cut before every line that changes something, more than 400 cuts | **Open**: our request needs the real names first |
 | Missing key is reported and never replaced | Pass: file lost, damaged, empty or another key | Pass in the self-test, with a throw-away key |
 | Update and rollback | Pass, simulated: two copies of the program, one data folder | **Open**: a real Mender update on `vivocontrol-n150-2` |
 | Clock 2 minutes wrong | Pass, simulated: refused, logged, works again when corrected | **Open**: a real change of the clock, not on the main gateway, which gives the time to the cameras |
-| Signature conversion (DER to raw r and s) | Pass: two published RFC 6979 pairs, and 2,000 signatures checked by other code | Pass in the self-test |
-| No ticket, token or code in a log | Pass, also at the most detailed log level | Pass: none in the log of the run |
+| Signature conversion (DER to raw r and s) | Pass: two published RFC 6979 pairs, and 2,000 signatures checked by other code | Pass: Vivo Control accepted our signatures and computed the same key id |
+| No ticket, token or code in a log | Pass, also at the most detailed log level | Pass: none in the output of both runs |
 
-## Gateway run, 29 December 2026
+## Real enrollment, 30 December 2026
+
+Run by Haris on the main gateway (`vivocontrol-n150`, 192.168.30.200) as the normal user `haris`, as on the day before. The
+key was made on the gateway and is in `~/m21-state`. The self-test passed first, and the gateway's clock agreed with the
+server's to the second.
+
+| Time (UTC) | Event | Result |
+|---|---|---|
+| between 15:20:29 and 15:22:16 | Enroll with the one-time code | `enrolled as vivocontrol-n150`, first try |
+| 15:22:17 to 15:23:48 | Connection 1 | `connected`, 0.2 s after `connecting`; stopped by hand |
+| 15:23:51 to 15:25:44 | Connection 2, new ticket | `connected`; stopped by hand |
+| 15:26:11 to 15:27:07 | Connection 3, new ticket | `connected`; stopped by hand |
+
+- **Key id:** `gSteMdcrWBKrI2AwAB3_V9kMmpLn4O3BCW2WYC_5Y-U`. Vivo Control returned the same one that the agent had computed;
+  the agent does not use a key otherwise. It is a hash of the public key, not a secret.
+- **Health reports:** the agent logged no problem, but it does not log each report. Vivo Control's side of this run is not
+  confirmed yet.
+
+### What was different from our mock server
+
+Found by comparing Yosef's description with the program, and changed before the one-time code was used. With the version of
+29 December the enrollment would have failed, and the code might have been used up.
+
+| Part | Before | Vivo Control |
+|---|---|---|
+| Enroll request | `code`, `public_key` | also `gateway_id` and `algorithm` |
+| Enroll answer | the gateway id | the key id (`kid`) |
+| Ticket request | the signed message itself | `{"jws": "<signed message>"}` |
+| Errors | `{"error": "<code>"}` | `{"error": {"code", "message", "correlation_id"}}` |
+| 403 answers | `key_revoked`, `gateway_disabled` | also `key_retiring` |
+
+The mock server now works the same way, and tests with every name written out check the requests.
+
+**Not seen from the real server yet:** `clock_skew` (and where `server_time` is; the agent accepts it inside `error` or
+beside it), `replayed`, the 403 answers, and `ticket_invalid` on the connection.
+
+## Gateway run with the simple token, 29 December 2026
 
 Run by Haris on the main gateway (`vivocontrol-n150`, 192.168.30.200) as the normal user `haris`: no sudo, nothing
 installed, all files in the home folder. The code is commit `27789d9`. Server: `develop.vivocontrol.com`, channel
 `Watch::GatewayChannel`, action `health`.
 
-The connection used the simple gateway token (`[test_token]`, test only), because Vivo Control has no tickets yet. So this
+The connection used the simple gateway token (`[test_token]`, test only), because Vivo Control had no tickets then. So this
 run shows that the connection, the health report, the reconnect and the refusal work. It shows nothing about enrollment,
 tickets or rotation.
 
@@ -66,25 +104,29 @@ offline, with `camera_offline` and `recording_gap`; Vivo Control opened its own 
   06:19:57. Izzatullokh found two bugs in the recorder's health service: it kept the start times only in memory, so
   `recording_gap` showed the start of the service; and one failed or slow answer from go2rtc dropped the start time of
   `camera_offline`. Both are fixed in the code, to be installed on 2 January 2027. The agent sends the values unchanged.
-- **`unauthorized` for a bad token:** this is what develop answers today. The ticket system is agreed to answer
-  `ticket_invalid` with `reconnect: true`, so that the agent gets a new ticket at once. To be checked when it is built.
+- **`unauthorized` for a bad token:** this is what develop answered. The ticket system is agreed to answer
+  `ticket_invalid` with `reconnect: true`, so that the agent gets a new ticket at once. Not checked on the real server yet.
 - The log does not show whether that last answer had `reconnect: false`: once refused, the agent stays on slow checks
   whatever the reason is.
 
 ## Limits of these tests
 
-- The run on the gateway took about 40 minutes. There is no long run yet.
+- The longest run on the gateway took about 40 minutes, with the simple token. The three connections with tickets took
+  1 to 2 minutes each. There is no long run yet.
+- With tickets, no connection was dropped by the server or the network yet: the agent was stopped and started by hand.
 - The agent was started by hand. There is no systemd service yet, so a start after a reboot is not tested.
 - The power-cut test proves the order of the steps, not that a given disk keeps what was flushed.
-- The mock server follows the agreed design, but the names the Rails side has not confirmed are ours in both programs.
+- For the rotation, the mock server and the agent share names that are not those of Vivo Control.
 
 ## Still open
 
-- **Simon:** approval of enrollment, tickets and rotation in Vivo Control. After that: the real names from Yosef, and all
-  "Not possible yet" points again against develop.
-- **Mohamed:** the fixed user id for `vivo-agent` and the mode of `/data/vivo-agent`. After that: the systemd service.
+- **Key rotation:** change the request to the real names (`algorithm`, `public_key`, `old_jws`, `new_jws`, no key in the
+  signed payload), then test it against develop.
+- **Yosef:** did the health reports of 30 December arrive; where is `server_time`; which code does an unknown key get; and
+  what should Vivo Control show when the recorder's health service is down? The agent then stays connected but has nothing
+  to send, so the gateway would count as offline after 90 seconds.
+- **Mohamed:** the fixed user id for `vivo-agent` and the mode of `/data/vivo-agent`. After that: the systemd service,
+  and moving the key of `vivocontrol-n150` out of the home folder, or registering it again.
 - **On a gateway:** 5 internet cuts, 5 reboots, no listening port, the wrong clock, a Mender update with a rollback, a
   long run.
-- **Yosef:** what Vivo Control should show when the recorder's health service is down. The agent then stays connected
-  but has nothing to send, so the gateway would count as offline after 90 seconds.
-- Remove the simple test token when the ticket system works.
+- Remove the option for the simple test token.
