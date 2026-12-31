@@ -28,7 +28,7 @@ enrollment, tickets, connection, reconnect and refusal pass. Key rotation: teste
 | Written point | PC, against the mock | Real gateway, against develop |
 |---|---|---|
 | 5 internet cuts | Pass, 5 of 5 (3 closed connections, 2 silent lines) | One drop made by the server: pass. **Open**: real internet cuts |
-| 5 reboots | Pass, 5 of 5 (the process is killed and started again) | **Open** |
+| 5 reboots | Pass, 5 of 5 (the process is killed and started again). As a service in a container: also 5 of 5 | **Open** |
 | Clean refusal | Pass: revoked key, retiring key and disabled gateway are tried slowly; an unknown key has its own status; the key is always kept | Pass with a cancelled test token. **Open**: with an enrolled key |
 | No listening port | Pass: read from the Linux kernel during the cuts | **Open** |
 | Valid ticket accepted, replay refused | Pass | Valid ticket: pass, 3 of 3. **Open**: replay |
@@ -124,12 +124,26 @@ offline, with `camera_offline` and `recording_gap`; Vivo Control opened its own 
 - The log does not show whether that last answer had `reconnect: false`: once refused, the agent stays on slow checks
   whatever the reason is.
 
+## The service, in a container on the PC, 31 December 2026
+
+`deploy/test.sh` installs the agent like on a gateway, under a real systemd (Ubuntu 24.04, Python 3.12.3), against the mock
+server. 31 of 31 checks pass:
+
+- The installation refuses to start without the user or the folder, or when others can open the folder.
+- Runs as `vivo-agent` with no rights, no open port, and can write to its own folder only.
+- Connects by itself after an enrollment, a crash, 3 reboots and 2 power cuts of the container, an update, and going back
+  to the version before. The key stays the same.
+- Says so when the key folder is missing, does not make it, and connects when it is back.
+
+This is not a real gateway: no real disk, no Mender, and not Vivo Control.
+
 ## Limits of these tests
 
 - The longest run on the gateway took about 40 minutes, with the simple token. The three connections with tickets took
   1 to 2 minutes each. There is no long run yet.
 - With tickets, no connection was dropped by the server or the network yet: the agent was stopped and started by hand.
-- The agent was started by hand. There is no systemd service yet, so a start after a reboot is not tested.
+- On the gateway the agent was started by hand. The systemd service is tested in a container only (below), so a start after
+  a reboot of a real gateway is not tested.
 - The power-cut test proves the order of the steps, not that a given disk keeps what was flushed.
 - For the rotation, the mock server follows Yosef's description. The real server has not seen our request yet.
 
@@ -144,8 +158,9 @@ offline, with `camera_offline` and `recording_gap`; Vivo Control opened its own 
 - **Yosef, about the rotation:** when does a gateway get `key_retiring`? If Vivo Control has the new key but the gateway
   lost it, can the old key start another rotation? Does the open connection stay open?
 - **The error answers** listed above, against develop.
-- **Mohamed:** the fixed user id for `vivo-agent` and the mode of `/data/vivo-agent`. After that: the systemd service,
-  and moving the key of `vivocontrol-n150` out of the home folder, or registering it again.
+- **Mohamed:** the fixed user id for `vivo-agent` and the mode of `/data/vivo-agent`. After that: the service on
+  `vivocontrol-n150-2` (`deploy/README.md`), later on `vivocontrol-n150`, and moving the key of `vivocontrol-n150` out of
+  the home folder, or registering it again.
 - **On a gateway:** 5 internet cuts, 5 reboots, no listening port, the wrong clock, a Mender update with a rollback, a
   long run.
 - Remove the option for the simple test token.

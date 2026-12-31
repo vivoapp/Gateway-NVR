@@ -2,3 +2,6 @@
 *.md text eol=lf
 *.txt text eol=lf
 *.toml text eol=lf
+*.sh text eol=lf
+*.service text eol=lf
+deploy/vivo-agent text eol=lf

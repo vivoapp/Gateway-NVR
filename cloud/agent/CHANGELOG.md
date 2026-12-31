@@ -21,3 +21,5 @@
 - Key rotation in the form that Vivo Control has since 30 December: `algorithm`, `public_key`, `old_jws` and `new_jws`,
   with no key in the signed message. No name in `edge_agent/protocol.py` is our own any more. `key_retiring` as the answer
   to a rotation no longer stops the tickets with the old key. Tested against the mock server only.
+- `deploy/`: the systemd service, an install script, one file with everything for a gateway, and a test under a real
+  systemd in a container. Not installed on a gateway yet.

@@ -1,0 +1,57 @@
+# Vivo Edge Agent (M21): this gateway's identity and its one outbound connection to Vivo Control.
+# Installed by cloud/agent/deploy/install.sh. Runs as its own user without any rights, and opens no port.
+[Unit]
+Description=Vivo Edge Agent (M21)
+Wants=network-online.target
+# data.mount is here for the order only. Without the data partition the agent says so and is started again.
+After=network-online.target data.mount vivo-health.service
+StartLimitIntervalSec=0
+
+[Service]
+User=vivo-agent
+Group=vivo-agent
+WorkingDirectory=/opt/vivo-agent
+Environment=PYTHONPATH=/opt/vivo-agent/packages PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m edge_agent run --config /etc/vivo/agent.toml
+SyslogIdentifier=vivo-agent
+Restart=always
+RestartSec=15
+TimeoutStopSec=20
+
+# The recorder comes first
+Nice=5
+CPUQuota=50%
+MemoryMax=200M
+TasksMax=50
+
+# It can write to its own folder only. "-": when the folder is missing, the agent explains it better than systemd.
+ProtectSystem=strict
+ReadWritePaths=-/data/vivo-agent
+UMask=0077
+ProtectHome=yes
+PrivateTmp=yes
+# The TPM milestone needs DeviceAllow= for /dev/tpmrm0 in place of this
+PrivateDevices=yes
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallFilter=@system-service
+# Only outbound connections. (SocketBindDeny= does nothing here: Ubuntu 24.04 builds systemd without it.)
+SystemCallFilter=~bind listen
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

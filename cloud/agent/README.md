@@ -16,7 +16,7 @@ Results: [`docs/M21_TEST_REPORT.md`](docs/M21_TEST_REPORT.md).
 | Key store and signing | Self-test passes on the real gateway; Vivo Control accepts our key id and signatures |
 | Key rotation | Sends the request that the Rails side described on 30 December 2026. Tested on a PC against the mock server only, **not against Vivo Control yet** |
 | Internet cuts, reboots, wrong clock, update and rollback | Simulated on a PC. Still to do on a gateway |
-| systemd service, user and folder set-up | Not written yet; waits for the fixed user id and the folder's mode |
+| systemd service | Written and tested on a PC, under a real systemd in a container ([`deploy/`](deploy/README.md)). Not on a gateway yet; waits for the fixed user id |
 | Index delivery, video relay, TPM key | Not part of this |
 
 **Key rotation.** The request has `algorithm`, `public_key` (the new key), `old_jws` and `new_jws`: one message with the
@@ -51,6 +51,7 @@ which this agent does not call.
 | `edge_agent/cable.py` | One Action Cable connection |
 | `edge_agent/agent.py` | The service: connect, report, wait, try again |
 | `tools/mock_server.py` | Stand-in for Vivo Control, for tests |
+| `deploy/` | The systemd service: install, update, test on a PC |
 
 ## Rules for the key
 
@@ -146,12 +147,13 @@ code may be used up. The error holds a `correlation_id`, with which the Rails si
 From then on `~/m21-state` holds the gateway's key. If it is deleted, the gateway has to be registered again with a new
 code. `vivocontrol-n150` is enrolled this way since 30 December 2026.
 
-## Planned way to run
+## As a service
 
 A systemd service as its own user (`vivo-agent`, no login, no sudo), not a container: the key folder needs one fixed
-owner across updates, and the TPM is reached through a group of the host. `/data/vivo-agent` is agreed with Mohamed;
-it has to be made by hand until the factory image has it. Still open: the fixed numeric user id, which must be the
-same in every image, and the folder's mode (the agent insists on 700).
+owner across updates, and the TPM is reached through a group of the host. How to install it:
+[`deploy/README.md`](deploy/README.md). `/data/vivo-agent` is agreed with Mohamed; it has to be made by hand until the
+factory image has it. Still open: the fixed numeric user id, which must be the same in every image, and the folder's
+mode (the agent insists on 700).
 
 ## Tests
 

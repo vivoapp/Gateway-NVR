@@ -1,0 +1,8 @@
+#!/bin/sh
+# A command of the Edge Agent as its own user, for example: sudo vivo-agent status
+# Installed as /usr/local/bin/vivo-agent by cloud/agent/deploy/install.sh.
+[ "$(id -u)" = 0 ] || { echo "run this with sudo" >&2; exit 1; }
+[ "$1" != run ] || { echo "the service does that: systemctl start vivo-agent" >&2; exit 1; }
+cd /opt/vivo-agent || exit 1
+exec runuser -u vivo-agent -- env PYTHONPATH=/opt/vivo-agent/packages PYTHONDONTWRITEBYTECODE=1 \
+    /usr/bin/python3 -m edge_agent "$@" --config /etc/vivo/agent.toml
