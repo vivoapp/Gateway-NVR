@@ -155,8 +155,37 @@ it (new test, which fails without the fix), and `.test/` is ignored in `cloud/up
 
 ## 7. Six new index fields (31 December, version 0.1.1)
 
-Every index record now also has `stream`, `codec`, `width`, `height`, `fps` and `duration_s`. Run on a PC (Docker
-Desktop, MinIO as the storage). **Not yet run on the gateway.**
+Every index record now also has `stream`, `codec`, `width`, `height`, `fps` and `duration_s`. Tested on a PC first, then
+**live on the reference gateway `vivocontrol-n150` for both uploaders since 31 December** (substream 13:50 UTC, main
+stream 13:53 UTC).
+
+### On the gateway, with real cameras
+
+Before the update the new code read real camera files, without touching the running uploaders: 963 files of 9 cameras
+(900 substream, 63 main), none unreadable. The recorder team compared the header reader with ffprobe on 45 main
+recordings of 9 cameras: codec, size, frame rate and length all match.
+
+After the update, checked about 13 to 16 minutes later:
+
+| Check | Substream | Main stream |
+|---|---|---|
+| Cameras with new records | 9 of 9 that record | 9 of 9 that record |
+| Values in the newest records | `sub`, h264, 640x360, about 15 fps, about 60 s | `main`, hevc, 2560x1440, 15 fps, about 8 s |
+| New records | 144 | 735 |
+| Records with an empty value, in the first 3 minutes | 0 of 9 | 0 of 172 |
+| Files of the last 8 minutes with the same size and SHA-256 as their record | 72 of 72 | 50 of 50 |
+| Files not in the index yet | 0 | 12, the oldest 70 s old: just finished |
+| Segments known from before the update | 539,405 kept | 1,474,427 kept |
+| Errors or warnings in the log | none | none |
+
+- **Recorder's cleanup:** no upload name in `recordings/main` was older than 10 minutes, so it accepts the new records.
+- **cam05** has no recordings in either folder (camera offline), so it has no records.
+- **Not checked here:** the complete M19 checker was not run on the gateway for this version. It lists every
+  uploaded object, about 2 million for both uploaders.
+
+### On a PC
+
+Docker Desktop, with MinIO as the storage.
 
 **Automated tests:** 182 passed, none failed, none skipped, the real-MinIO tests included (157 before this change,
 25 new; `tests/test_video_fields.py`).
@@ -196,4 +225,3 @@ its state file.
   them the catch-up time and the retention days are fixed.
 - **Index delivery:** how the index records reach Vivo's backend is not decided; the default file sink writes
   `index-<date>.jsonl` and a different sink can be added in `index.py`.
-- **The six index fields on the gateway:** update both uploaders and look at new index lines of real camera files.

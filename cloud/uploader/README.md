@@ -188,10 +188,15 @@ same config file work (`./test.sh second-check` proves it).
 | `etag`, `uploaded_at` | The storage's answer, and the clock when the upload was verified |
 | `bucket`, `key` | The settings and the file's folder and name |
 | `stream` | This uploader's own setting, `main` or `sub`; never guessed |
-| `codec`, `width`, `height`, `fps`, `duration_s` | The file's MP4 header. `codec` is `h264` or `hevc`, `fps` is the average of the file (ffprobe's `avg_frame_rate`), `duration_s` is in seconds with up to 3 decimals. A value that cannot be read is `null` |
+| `codec`, `width`, `height`, `fps`, `duration_s` | The file's MP4 header. `codec` is `h264` or `hevc`, `fps` is the average of the file (ffprobe's `avg_frame_rate`), `duration_s` is the length of the whole file in seconds, with up to 3 decimals. A value that cannot be read is `null` |
 
-Two things to know when reading these records:
+Four things to know when reading these records:
 
+- **Length:** `duration_s` is the length of the whole file, picture and sound. In the gateway's main recordings the sound
+  is up to 0.16 s longer than the picture, so do not use `duration_s` as the exact picture length, for example in a
+  playlist. `fps` is not affected; it uses the picture only.
+- **Empty values:** if the MP4 header cannot be read, `codec`, `width`, `height`, `fps` and `duration_s` are `null` and
+  the upload goes on. Vivo's backend accepts a record with `codec` `null` and stores it with no codec.
 - **Picture size:** if a camera changes its picture size in the middle of a recording, the header keeps the first size,
   and so does the record. The video itself is not affected.
 - **Older records:** those written before version 0.1.1 do not have the last six fields. The recorder's cleanup and
@@ -201,7 +206,7 @@ Two things to know when reading these records:
 The default sink appends to `index/index-<date>.jsonl`. How the records reach Vivo's backend is not decided yet; a
 different sink can be added in `index.py` without touching the uploader. A failing sink never blocks uploads, and a
 record may repeat after a crash, so readers should treat `key` as unique. `end_utc` is exact to the second (it comes
-from the file name); `duration_s` is the exact length.
+from the file name); `duration_s` is the length read from the file.
 
 ### Log lines
 
