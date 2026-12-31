@@ -4,6 +4,7 @@ An error never carries the request, so the one-time code, a signed message or a 
 """
 from __future__ import annotations
 
+import datetime
 import http.client
 import json
 import re
@@ -29,6 +30,15 @@ def reason(e: BaseException) -> str:
         e = inner
     text = getattr(e, "verify_message", None) or (e.strerror if isinstance(e, OSError) else None)
     return f"{type(e).__name__}: {text}" if text else type(e).__name__
+
+
+def utc_seconds(text) -> float | None:
+    """ISO 8601 text as UTC seconds. None when it is something else. Without a time zone it is UTC."""
+    try:
+        moment = datetime.datetime.fromisoformat(text)
+        return (moment if moment.tzinfo else moment.replace(tzinfo=datetime.timezone.utc)).timestamp()
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -69,9 +79,8 @@ class Api:
         if not isinstance(error, dict):
             error = {}
         code, correlation_id = error.get(p.ERROR_CODE), error.get(p.ERROR_CORRELATION_ID)
-        server_time = error.get(p.SERVER_TIME, fields.get(p.SERVER_TIME))       # in the error or beside it
         raise ApiError(code if isinstance(code, str) and _CODE.fullmatch(code) else "unknown_error", status,
-                       server_time if type(server_time) in (int, float) else None,
+                       utc_seconds(error.get(p.SERVER_TIME)),
                        correlation_id if isinstance(correlation_id, str) and _ID.fullmatch(correlation_id) else None)
 
     def enroll(self, gateway_id: str, code: str, public_pem: str) -> str | None:

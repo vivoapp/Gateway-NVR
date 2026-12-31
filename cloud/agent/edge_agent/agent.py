@@ -20,8 +20,8 @@ from .tickets import REFUSED, Tickets
 
 log = logging.getLogger("edge_agent")
 
-CONNECTING, CONNECTED, OFFLINE, CLOCK_WRONG, REVOKED, STOPPED = (
-    "connecting", "connected", "offline", "clock wrong", "revoked or refused", "stopped")
+CONNECTING, CONNECTED, OFFLINE, CLOCK_WRONG, KEY_UNKNOWN, REVOKED, STOPPED = (
+    "connecting", "connected", "offline", "clock wrong", "key unknown", "revoked or refused", "stopped")
 
 
 class Backoff:
@@ -146,12 +146,18 @@ class Agent:
         self.up_since = None
         if isinstance(e, Refused) or (isinstance(e, ApiError) and e.code in REFUSED):
             self.refused = True
-        if self.refused:                        # also when a later slow check fails for another reason
+        unknown = isinstance(e, ApiError) and e.code == p.UNKNOWN_KEY
+        if self.refused and not unknown:        # also when a later slow check fails for another reason
             wait = self.slow.next()
             log.error("event=revoked_or_refused reason=%r retry_in_s=%.0f (the key is kept)", e.full, wait)
             self.report(REVOKED, str(e))
             return wait
-        wait = self.fast.next()
+        wait = (self.slow if self.refused else self.fast).next()
+        if unknown:                             # not revoked: Vivo Control has no such key. Only a person can solve it
+            log.error("event=key_unknown reason=%r retry_in_s=%.1f (the key is kept; register this gateway again)",
+                      e.full, wait)
+            self.report(KEY_UNKNOWN, "Vivo Control does not know this key. Register this gateway again")
+            return wait
         if isinstance(e, ApiError) and e.code == p.CLOCK_SKEW:
             off = "unknown" if e.server_time is None else f"{self.clock() - e.server_time:+.0f} s"
             log.error("event=clock_wrong difference=%r retry_in_s=%.1f (this clock compared with Vivo Control; "
@@ -172,7 +178,7 @@ class Agent:
             if self._not_ready():
                 self._wait(self.timing.not_ready_retry, stop)
                 continue
-            if not self.refused and self._status["state"] not in (OFFLINE, CLOCK_WRONG):
+            if not self.refused and self._status["state"] not in (OFFLINE, CLOCK_WRONG, KEY_UNKNOWN):
                 self.report(CONNECTING)
             try:
                 self.cable.run(self.tickets.get(), stop, self._up, self._tick, self._health_message)

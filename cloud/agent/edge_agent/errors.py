@@ -39,7 +39,7 @@ class Unreachable(AgentError):
 class ApiError(AgentError):
     """Vivo Control answered with an error code."""
 
-    def __init__(self, code: str, status: int, server_time: int | None = None, correlation_id: str | None = None):
+    def __init__(self, code: str, status: int, server_time: float | None = None, correlation_id: str | None = None):
         super().__init__(f"{code} (HTTP {status})")
         self.code = code
         self.status = status

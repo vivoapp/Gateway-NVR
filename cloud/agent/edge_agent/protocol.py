@@ -31,8 +31,9 @@ ERROR_FIELD = "error"
 ERROR_CODE = "code"
 ERROR_MESSAGE = "message"
 ERROR_CORRELATION_ID = "correlation_id"         # lets the Rails side find the request in their log
-CLOCK_SKEW = "clock_skew"                       # 401, with server_time (UTC seconds)
-SERVER_TIME = "server_time"
+CLOCK_SKEW = "clock_skew"                       # 401, with server_time
+SERVER_TIME = "server_time"                     # inside "error", as text: ISO 8601, UTC
+UNKNOWN_KEY = "unknown_key"                     # 401: this key is not enrolled. Not one of the 403 answers below
 REPLAYED = "replayed"                           # 401
 KEY_REVOKED = "key_revoked"                     # 403
 KEY_RETIRING = "key_retiring"                   # 403
@@ -50,7 +51,6 @@ GATEWAY_ID = "gateway_id"
 
 # ---- NOT the real names yet: rotation. It must not run against Vivo Control before these are changed. ------
 # Yosef, 30 December 2026: {"algorithm", "public_key", "old_jws", "new_jws"}, and no key in the signed payload.
-UNKNOWN_KEY = "unknown_key"                     # 401 for a kid that Rails does not know: our own name, to be asked
 ROTATE_NEW_KEY = "public_key"                   # in the signed payload
 ROTATE_BY_OLD = "signed_by_old_key"             # the same payload, signed twice
 ROTATE_BY_NEW = "signed_by_new_key"

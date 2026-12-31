@@ -11,7 +11,7 @@ import time
 import pytest
 
 from edge_agent import protocol as p
-from edge_agent.agent import CLOCK_WRONG, CONNECTED, OFFLINE, REVOKED, STOPPED, Backoff
+from edge_agent.agent import CLOCK_WRONG, CONNECTED, KEY_UNKNOWN, OFFLINE, REVOKED, STOPPED, Backoff
 from edge_agent.api import Api
 from edge_agent.cable import Cable
 from edge_agent.errors import ConnectionLost
@@ -160,6 +160,54 @@ def test_revoked_stays_slow_when_the_internet_fails_too(mock, registered, start,
     line.cut("refused")
     wait_until(lambda: "ConnectionRefused" in agent.status()["detail"])
     assert agent.status()["state"] == REVOKED
+
+
+def test_replayed_in_the_running_agent(mock, registered, start, monkeypatch, caplog):
+    """401 replayed: the next try is made soon, with a new nonce, and works."""
+    from tools.mock_server import Problem
+    real, sent = mock._ticket, []
+
+    def used_before(body):
+        sent.append(json.loads(body)["jws"])
+        if len(sent) < 3:
+            raise Problem(401, "replayed")
+        return real(body)
+    monkeypatch.setattr(mock, "_ticket", used_before)
+    agent = start(timing={"slow_initial": 600, "slow_max": 3600})
+    agent.wait_for(CONNECTED)
+    assert len(set(sent)) == len(sent) == 3
+    assert caplog.text.count("event=not_connected reason='replayed (HTTP 401)") == 2
+    assert "revoked_or_refused" not in caplog.text
+
+
+# ---- a key that Vivo Control does not have ---------------------------------------------------------------
+def test_unknown_key_is_not_a_refusal(mock, registered, start, gateway, caplog):
+    """401 unknown_key: its own state and log line, the normal waiting times, and the key is kept."""
+    kid = gateway().signer().kid
+    known = dict(mock.keys)
+    mock.keys.clear()
+    agent = start(timing={"slow_initial": 600, "slow_max": 3600})
+    since = agent.wait_for(KEY_UNKNOWN)["since"]
+    wait_until(lambda: caplog.text.count("event=key_unknown") >= 3)             # not the 10 minutes of a 403
+    assert {r[1:] for r in mock.requests} >= {(401, "unknown_key")} and mock.issued == []
+    assert "register this gateway again" in caplog.text and "correlation_id" in caplog.text
+    assert "revoked_or_refused" not in caplog.text
+    assert agent.status()["since"] == since                     # one problem, not a new one with every try
+    assert gateway().signer().kid == kid
+    mock.keys.update(known)                                     # for example a restored database
+    agent.wait_for(CONNECTED)
+
+
+def test_unknown_key_after_a_refusal_stays_slow(mock, registered, start, caplog):
+    agent = start(timing={"slow_initial": 0.3, "slow_max": 30})
+    agent.wait_for(CONNECTED)
+    mock.set_revoked(registered)
+    agent.wait_for(REVOKED)
+    mock.keys.clear()                                           # the admin has removed the revoked key
+    agent.wait_for(KEY_UNKNOWN)
+    before = len(mock.requests)
+    time.sleep(0.5)                                             # the slow wait has reached 0.6 s or more
+    assert len(mock.requests) - before <= 1
 
 
 # ---- the clock ----------------------------------------------------------------------------------------

@@ -10,8 +10,9 @@ Results: [`docs/M21_TEST_REPORT.md`](docs/M21_TEST_REPORT.md).
 
 | Part | State |
 |---|---|
-| Enrollment, tickets, connection with a ticket | Work on the real gateway against the develop server (30 December 2026) |
-| Health report, reconnect, refusal | Work on the real gateway against the develop server (29 December 2026), with the simple test token |
+| Enrollment, tickets, connection with a ticket, health report | Work on the real gateway against the develop server (30 December 2026) |
+| Reconnect, refusal | Work on the real gateway against the develop server (29 December 2026), with the simple test token |
+| Error answers (`clock_skew`, `unknown_key`, `replayed`, the 403 answers, `ticket_invalid`) | Built as the Rails side described them, tested against the mock server only |
 | Key store and signing | Self-test passes on the real gateway; Vivo Control accepts our key id and signatures |
 | Key rotation | Written, tested on a PC against the mock server only. **Must not run against Vivo Control yet**: the names in the request are still ours |
 | Internet cuts, reboots, wrong clock, update and rollback | Simulated on a PC. Still to do on a gateway |
@@ -19,9 +20,9 @@ Results: [`docs/M21_TEST_REPORT.md`](docs/M21_TEST_REPORT.md).
 | Index delivery, video relay, TPM key | Not part of this |
 
 **Names that are still ours.** `edge_agent/protocol.py` has two parts: values the Rails side confirmed, and names we
-had to choose. Only the rotation is left in the second part (its request fields, and the code for an unknown key). The
-real request has `algorithm`, `public_key`, `old_jws` and `new_jws`, and no key in the signed payload. Until that is
-changed, keep `rotation_days` at 90: the first rotation of a gateway is due that long after its enrollment.
+had to choose. Only the request fields of the rotation are left in the second part. The real request has `algorithm`,
+`public_key`, `old_jws` and `new_jws`, and no key in the signed payload. Until that is changed, keep `rotation_days` at
+90: the first rotation of a gateway is due that long after its enrollment.
 
 **Settings from the Rails side.** The channel is `Watch::GatewayChannel` and the health report goes to its action
 `health`. Both are in `config.toml`. Action Cable picks the channel's method by the `action` field, so another kind of
@@ -69,6 +70,7 @@ which this agent does not call.
 | Connected for 60 s or longer before that | The waiting starts at 1 s again |
 | `ticket_invalid` | The same: get a new ticket |
 | `reconnect: false`, `key_revoked`, `key_retiring`, `gateway_disabled` | Logs "revoked or refused", keeps the key, tries again after 10, 20, 40, 60 minutes, or at once after a new enrollment |
+| `unknown_key`: Vivo Control does not have this key | Status "key unknown", keeps the key, normal waiting times up to 60 s. An admin has to register the gateway again (`enroll --register-again`) |
 | `clock_skew` | Logs the difference, status "clock wrong". Never changes the clock |
 | Key missing, not enrolled | Reports it and looks again every 30 s, so a new enrollment is picked up without a restart |
 | The recorder's health service does not answer | Stays connected and sends no health report until it is back; Vivo Control will show the gateway as offline after 90 s |

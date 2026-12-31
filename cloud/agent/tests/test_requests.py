@@ -16,15 +16,16 @@ from edge_agent.config import Config
 from edge_agent.errors import AgentError, ApiError, Unreachable
 from edge_agent.jws import b64url, compact_jws, rotate_payload, ticket_payload
 from edge_agent.keystore import SoftwareSigner
-from edge_agent.tickets import Tickets
+from edge_agent.tickets import REFUSED, Tickets
 
 
 def test_confirmed_values():
     """Written out on purpose: the mock server uses protocol.py too, so it would not notice a wrong value."""
     assert (p.ENROLL_PATH, p.TICKET_PATH, p.ROTATE_PATH, p.CABLE_PATH) == (
         "/api/gateway/v1/enroll", "/api/gateway/v1/tickets", "/api/gateway/v1/keys/rotate", "/cable")
-    assert (p.CLOCK_SKEW, p.REPLAYED, p.KEY_REVOKED, p.KEY_RETIRING, p.GATEWAY_DISABLED, p.TICKET_INVALID) == (
-        "clock_skew", "replayed", "key_revoked", "key_retiring", "gateway_disabled", "ticket_invalid")
+    assert (p.CLOCK_SKEW, p.UNKNOWN_KEY, p.REPLAYED, p.TICKET_INVALID) == (
+        "clock_skew", "unknown_key", "replayed", "ticket_invalid")
+    assert REFUSED == {"key_revoked", "key_retiring", "gateway_disabled"}
     t = p.Timing()
     assert (t.ping_interval, t.missed_pings, t.health_interval) == (3, 3, 30)
     assert (t.backoff_initial, t.backoff_max, t.jitter, t.stable_after) == (1, 60, 0.2, 60)
@@ -79,17 +80,33 @@ def test_the_requests_as_the_rails_side_described_them(server):
     assert payload == {"iss": "gw-1", "aud": "vivo-rails", "purpose": "ticket", "iat": 1798620000}
 
 
-@pytest.mark.parametrize("inside", [True, False])
-def test_the_errors_as_the_rails_side_described_them(server, inside):
-    error = {"code": "clock_skew", "message": "text", "correlation_id": "0b9c-41"}
-    # They did not say where server_time is: both places work.
-    server.answers = [(401, {"error": {**error, "server_time": 1798620000}} if inside else
-                       {"error": error, "server_time": 1798620000})]
+@pytest.mark.parametrize("server_time", ["2026-12-30T08:00:00Z", "2026-12-30T08:00:00+00:00", "2026-12-30T08:00:00.000Z",
+                                         "2026-12-30T08:00:00", "2026-12-30T13:30:00+05:30"])
+def test_clock_skew_as_the_rails_side_described_it(server, server_time):
+    """Yosef, 31 December 2026: server_time is inside "error", ISO 8601, UTC."""
+    server.answers = [(401, {"error": {"code": "clock_skew", "message": "text", "correlation_id": "0b9c-41",
+                                       "server_time": server_time}})]
     with pytest.raises(ApiError) as e:
         Api(server.url).ticket(SoftwareSigner.generate(), "gw-1")
     e = e.value
-    assert (e.code, e.status, e.server_time, e.correlation_id) == ("clock_skew", 401, 1798620000, "0b9c-41")
+    assert (e.code, e.status, e.server_time, e.correlation_id) == ("clock_skew", 401, 1798617600, "0b9c-41")
     assert "0b9c-41" in e.full and "0b9c-41" not in str(e)      # str() goes into the status, which must stay the same
+
+
+@pytest.mark.parametrize("server_time", [None, "", "soon", 5, [], {}, True, "2026-13-40T99:00:00Z", "0001-01-01T00:00:00+23:00"])
+def test_server_time_that_cannot_be_read(server, server_time):
+    server.answers = [(401, {"error": {"code": "clock_skew", "server_time": server_time}})]
+    with pytest.raises(ApiError) as e:
+        Api(server.url).ticket(SoftwareSigner.generate(), "gw-1")
+    assert e.value.code == "clock_skew" and (e.value.server_time is None or type(e.value.server_time) is float)
+
+
+def test_unknown_key_as_the_rails_side_described_it(server):
+    server.answers = [(401, {"error": {"code": "unknown_key", "message": "The key is not enrolled.",
+                                       "correlation_id": "0b9c-42"}})]
+    with pytest.raises(ApiError) as e:
+        Api(server.url).ticket(SoftwareSigner.generate(), "gw-1")
+    assert (e.value.code, e.value.status, e.value.correlation_id) == ("unknown_key", 401, "0b9c-42")
 
 
 @pytest.mark.parametrize("answer", [b"<html>", b"", [], {}, {"error": "text"}, {"error": {"code": 5}},

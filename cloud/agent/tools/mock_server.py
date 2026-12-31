@@ -168,7 +168,7 @@ class MockBackend:
         if key and not self.gateways[key.gateway_id].enabled:
             raise Problem(403, p.GATEWAY_DISABLED)
         if abs(now - claims["iat"]) > p.CLOCK_WINDOW:
-            raise Problem(401, p.CLOCK_SKEW, **{p.SERVER_TIME: int(now)})
+            raise Problem(401, p.CLOCK_SKEW, **{p.SERVER_TIME: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))})
         return kid, claims
 
     def _use_nonce(self, nonce: str) -> None:

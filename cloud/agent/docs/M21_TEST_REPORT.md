@@ -1,15 +1,16 @@
 # M21 Edge Agent: test report
 
-29 December 2026 (updated 30 December 2026) · Haris H · **PC tests: pass. Real gateway against the develop server:
+29 December 2026 (updated 31 December 2026) · Haris H · **PC tests: pass. Real gateway against the develop server:
 enrollment, tickets, connection, reconnect and refusal pass. Key rotation: tested against our mock server only.**
 
 ## Summary
 
 - **30 December, real enrollment:** `vivocontrol-n150` was enrolled at `develop.vivocontrol.com` with a one-time code, on
-  the first try, and connected three times, each time with a new ticket.
+  the first try, and connected three times, each time with a new ticket. Yosef confirmed the key id, the tickets and the
+  health reports.
 - **29 December, connection:** with a simple test token the agent sent a health report every 30 seconds, reconnected about
   1 second after a drop, and stopped fast retries when its token was cancelled. Yosef confirmed the server side.
-- **PC, mock server:** 211 of 211 automated tests pass on Linux. On Windows 202 pass and 9 are skipped, because
+- **PC, mock server:** 227 of 227 automated tests pass on Linux. On Windows 218 pass and 9 are skipped, because
   they need Linux file permissions, or replace a file while it is being read, which Windows refuses.
 - **Next:** key rotation. Vivo Control has it since 30 December, but the names in our request are still our own
   (`edge_agent/protocol.py`).
@@ -17,8 +18,8 @@ enrollment, tickets, connection, reconnect and refusal pass. Key rotation: teste
 
 | System | Python | Result |
 |---|---|---|
-| Windows 10 | 3.13.7 | 202 pass, 9 skipped |
-| Linux, x86_64 (Docker container on the PC, normal user) | 3.12.16 | 211 of 211 pass, none skipped |
+| Windows 10 | 3.13.7 | 218 pass, 9 skipped |
+| Linux, x86_64 (Docker container on the PC, normal user) | 3.12.16 | 227 of 227 pass, none skipped |
 
 ## Written scope
 
@@ -28,7 +29,7 @@ enrollment, tickets, connection, reconnect and refusal pass. Key rotation: teste
 |---|---|---|
 | 5 internet cuts | Pass, 5 of 5 (3 closed connections, 2 silent lines) | One drop made by the server: pass. **Open**: real internet cuts |
 | 5 reboots | Pass, 5 of 5 (the process is killed and started again) | **Open** |
-| Clean refusal | Pass: revoked key, retiring key and disabled gateway, the key is kept | Pass with a cancelled test token. **Open**: with an enrolled key |
+| Clean refusal | Pass: revoked key, retiring key and disabled gateway are tried slowly; an unknown key has its own status; the key is always kept | Pass with a cancelled test token. **Open**: with an enrolled key |
 | No listening port | Pass: read from the Linux kernel during the cuts | **Open** |
 | Valid ticket accepted, replay refused | Pass | Valid ticket: pass, 3 of 3. **Open**: replay |
 | Rotation, with a power cut at every step | Pass: cut before every line that changes something, more than 400 cuts | **Open**: our request needs the real names first |
@@ -44,17 +45,19 @@ Run by Haris on the main gateway (`vivocontrol-n150`, 192.168.30.200) as the nor
 key was made on the gateway and is in `~/m21-state`. The self-test passed first, and the gateway's clock agreed with the
 server's to the second.
 
-| Time (UTC) | Event | Result |
-|---|---|---|
-| between 15:20:29 and 15:22:16 | Enroll with the one-time code | `enrolled as vivocontrol-n150`, first try |
-| 15:22:17 to 15:23:48 | Connection 1 | `connected`, 0.2 s after `connecting`; stopped by hand |
-| 15:23:51 to 15:25:44 | Connection 2, new ticket | `connected`; stopped by hand |
-| 15:26:11 to 15:27:07 | Connection 3, new ticket | `connected`; stopped by hand |
+| Time (UTC) | Event | Agent | Vivo Control (from Yosef, 31 December) |
+|---|---|---|---|
+| 15:21:51 | Enroll with the one-time code | `enrolled as vivocontrol-n150`, first try | Key enrolled at 15:21:51, active |
+| 15:22:17 to 15:23:48 | Connection 1 | `connected`, 0.2 s after `connecting`; stopped by hand | Ticket used at 15:22:17; gateway online |
+| 15:23:51 to 15:25:44 | Connection 2, new ticket | `connected`; stopped by hand | Ticket used at 15:23:51 |
+| 15:26:11 to 15:27:07 | Connection 3, new ticket | `connected`; stopped by hand | Ticket used at 15:26:11; last health report at 15:26:41 |
+| 15:28:50 | | not running | Gateway marked offline, as expected |
 
 - **Key id:** `gSteMdcrWBKrI2AwAB3_V9kMmpLn4O3BCW2WYC_5Y-U`. Vivo Control returned the same one that the agent had computed;
   the agent does not use a key otherwise. It is a hash of the public key, not a secret.
-- **Health reports:** the agent logged no problem, but it does not log each report. Vivo Control's side of this run is not
-  confirmed yet.
+- **Health reports:** they arrived. The last one, at 15:26:41, is the second report of connection 3, 30 seconds after it
+  began. Neither side has a list of all reports: the agent does not log each one, and Vivo Control keeps only the time of
+  the latest report and the changes of the status.
 
 ### What was different from our mock server
 
@@ -71,8 +74,20 @@ Found by comparing Yosef's description with the program, and changed before the 
 
 The mock server now works the same way, and tests with every name written out check the requests.
 
-**Not seen from the real server yet:** `clock_skew` (and where `server_time` is; the agent accepts it inside `error` or
-beside it), `replayed`, the 403 answers, and `ticket_invalid` on the connection.
+### Described by the Rails side, but not seen from the real server yet
+
+None of these answers has been triggered on develop. The agent's handling is tested against the mock server only.
+
+| Answer | What the agent does |
+|---|---|
+| 401 `clock_skew`, with `server_time` inside `error` (ISO 8601, UTC) | Status "clock wrong", logs the difference, never changes the clock |
+| 401 `unknown_key`: the key is not enrolled | Status "key unknown", keeps the key, says that the gateway must be registered again; the normal waiting times, up to 60 s |
+| 401 `replayed` | New ticket request with a new nonce, normal waiting times |
+| 403 `key_revoked`, `key_retiring`, `gateway_disabled` | Status "revoked or refused", keeps the key, waits 10 minutes up to 1 hour |
+| `ticket_invalid` on the connection, `reconnect: true` | New ticket, normal waiting times |
+
+Yosef described `server_time` and `unknown_key` on 31 December. Until then the agent expected `server_time` as a number: a
+wrong clock would have been reported, but with the difference "unknown".
 
 ## Gateway run with the simple token, 29 December 2026
 
@@ -122,9 +137,9 @@ offline, with `camera_offline` and `recording_gap`; Vivo Control opened its own 
 
 - **Key rotation:** change the request to the real names (`algorithm`, `public_key`, `old_jws`, `new_jws`, no key in the
   signed payload), then test it against develop.
-- **Yosef:** did the health reports of 30 December arrive; where is `server_time`; which code does an unknown key get; and
-  what should Vivo Control show when the recorder's health service is down? The agent then stays connected but has nothing
-  to send, so the gateway would count as offline after 90 seconds.
+- **The error answers** listed above, against develop.
+- **Yosef:** what should Vivo Control show when the recorder's health service is down? The agent then stays connected but
+  has nothing to send, so the gateway would count as offline.
 - **Mohamed:** the fixed user id for `vivo-agent` and the mode of `/data/vivo-agent`. After that: the systemd service,
   and moving the key of `vivocontrol-n150` out of the home folder, or registering it again.
 - **On a gateway:** 5 internet cuts, 5 reboots, no listening port, the wrong clock, a Mender update with a rollback, a

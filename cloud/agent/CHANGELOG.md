@@ -15,3 +15,6 @@
   errors have a `code` and a `correlation_id`, which is logged. `key_retiring` is tried again slowly, like the other
   403 answers. A code that was pasted badly is refused before anything is sent. The rotation still has our own names.
 - `vivocontrol-n150` enrolled at the develop server on 30 December and connected with real tickets.
+- `server_time` of a `clock_skew` answer is read as ISO 8601 text, the form that the Rails side confirmed. Before, the
+  difference would have been logged as "unknown". `unknown_key` has its own status, "key unknown", and is not treated
+  like the 403 answers. Neither has been seen from the real server yet.
