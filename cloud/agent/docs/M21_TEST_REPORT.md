@@ -133,13 +133,16 @@ offline, with `camera_offline` and `recording_gap`; Vivo Control opened its own 
 - The power-cut test proves the order of the steps, not that a given disk keeps what was flushed.
 - For the rotation, the mock server and the agent share names that are not those of Vivo Control.
 
+## Answered by the Rails side
+
+- **The recorder's health service is down:** the agent stays connected and sends no health report. Yosef confirmed that
+  this is intended. After 90 seconds without a report, Vivo Control shows the gateway as offline and its cameras as unknown.
+
 ## Still open
 
 - **Key rotation:** change the request to the real names (`algorithm`, `public_key`, `old_jws`, `new_jws`, no key in the
   signed payload), then test it against develop.
 - **The error answers** listed above, against develop.
-- **Yosef:** what should Vivo Control show when the recorder's health service is down? The agent then stays connected but
-  has nothing to send, so the gateway would count as offline.
 - **Mohamed:** the fixed user id for `vivo-agent` and the mode of `/data/vivo-agent`. After that: the systemd service,
   and moving the key of `vivocontrol-n150` out of the home folder, or registering it again.
 - **On a gateway:** 5 internet cuts, 5 reboots, no listening port, the wrong clock, a Mender update with a rollback, a

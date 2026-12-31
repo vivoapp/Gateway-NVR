@@ -73,7 +73,7 @@ which this agent does not call.
 | `unknown_key`: Vivo Control does not have this key | Status "key unknown", keeps the key, normal waiting times up to 60 s. An admin has to register the gateway again (`enroll --register-again`) |
 | `clock_skew` | Logs the difference, status "clock wrong". Never changes the clock |
 | Key missing, not enrolled | Reports it and looks again every 30 s, so a new enrollment is picked up without a restart |
-| The recorder's health service does not answer | Stays connected and sends no health report until it is back; Vivo Control will show the gateway as offline after 90 s |
+| The recorder's health service does not answer | Stays connected and sends no health report until it is back. After 90 s Vivo Control shows the gateway as offline and its cameras as unknown. This is intended (confirmed by the Rails side) |
 | State folder missing or open to others | Stops with an error |
 
 The ticket is part of the connection address, so only the host and path are logged. No port is ever opened.
