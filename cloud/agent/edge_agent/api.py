@@ -102,6 +102,8 @@ class Api:
         return ticket
 
     def rotate(self, old: Signer, new: Signer, gateway_id: str) -> None:
-        payload = rotate_payload(gateway_id, new.public_pem, self.clock())
-        self._post(p.ROTATE_PATH, {p.ROTATE_BY_OLD: compact_jws(old, payload),
+        """Announce the new key. One message, signed once with each key."""
+        payload = rotate_payload(gateway_id, self.clock())
+        self._post(p.ROTATE_PATH, {p.ROTATE_ALGORITHM: p.ALG, p.ROTATE_PUBLIC_KEY: new.public_pem,
+                                   p.ROTATE_BY_OLD: compact_jws(old, payload),
                                    p.ROTATE_BY_NEW: compact_jws(new, payload)})

@@ -18,3 +18,6 @@
 - `server_time` of a `clock_skew` answer is read as ISO 8601 text, the form that the Rails side confirmed. Before, the
   difference would have been logged as "unknown". `unknown_key` has its own status, "key unknown", and is not treated
   like the 403 answers. Neither has been seen from the real server yet.
+- Key rotation in the form that Vivo Control has since 30 December: `algorithm`, `public_key`, `old_jws` and `new_jws`,
+  with no key in the signed message. No name in `edge_agent/protocol.py` is our own any more. `key_retiring` as the answer
+  to a rotation no longer stops the tickets with the old key. Tested against the mock server only.

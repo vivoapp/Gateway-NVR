@@ -10,16 +10,16 @@ enrollment, tickets, connection, reconnect and refusal pass. Key rotation: teste
   health reports.
 - **29 December, connection:** with a simple test token the agent sent a health report every 30 seconds, reconnected about
   1 second after a drop, and stopped fast retries when its token was cancelled. Yosef confirmed the server side.
-- **PC, mock server:** 227 of 227 automated tests pass on Linux. On Windows 218 pass and 9 are skipped, because
+- **PC, mock server:** 235 of 235 automated tests pass on Linux. On Windows 226 pass and 9 are skipped, because
   they need Linux file permissions, or replace a file while it is being read, which Windows refuses.
-- **Next:** key rotation. Vivo Control has it since 30 December, but the names in our request are still our own
-  (`edge_agent/protocol.py`).
+- **Next:** key rotation against the develop server. Since 31 December our request has the form that Yosef described on
+  30 December. It is tested against the mock server only.
 - **Still to do on a gateway:** internet cuts, reboots, a wrong clock, an update with a rollback (see "Still open").
 
 | System | Python | Result |
 |---|---|---|
-| Windows 10 | 3.13.7 | 218 pass, 9 skipped |
-| Linux, x86_64 (Docker container on the PC, normal user) | 3.12.16 | 227 of 227 pass, none skipped |
+| Windows 10 | 3.13.7 | 226 pass, 9 skipped |
+| Linux, x86_64 (Docker container on the PC, normal user) | 3.12.16 | 235 of 235 pass, none skipped |
 
 ## Written scope
 
@@ -32,7 +32,7 @@ enrollment, tickets, connection, reconnect and refusal pass. Key rotation: teste
 | Clean refusal | Pass: revoked key, retiring key and disabled gateway are tried slowly; an unknown key has its own status; the key is always kept | Pass with a cancelled test token. **Open**: with an enrolled key |
 | No listening port | Pass: read from the Linux kernel during the cuts | **Open** |
 | Valid ticket accepted, replay refused | Pass | Valid ticket: pass, 3 of 3. **Open**: replay |
-| Rotation, with a power cut at every step | Pass: cut before every line that changes something, more than 400 cuts | **Open**: our request needs the real names first |
+| Rotation, with a power cut at every step | Pass: cut before every line that changes something, more than 400 cuts | **Open** |
 | Missing key is reported and never replaced | Pass: file lost, damaged, empty or another key | Pass in the self-test, with a throw-away key |
 | Update and rollback | Pass, simulated: two copies of the program, one data folder | **Open**: a real Mender update on `vivocontrol-n150-2` |
 | Clock 2 minutes wrong | Pass, simulated: refused, logged, works again when corrected | **Open**: a real change of the clock, not on the main gateway, which gives the time to the cameras |
@@ -131,7 +131,7 @@ offline, with `camera_offline` and `recording_gap`; Vivo Control opened its own 
 - With tickets, no connection was dropped by the server or the network yet: the agent was stopped and started by hand.
 - The agent was started by hand. There is no systemd service yet, so a start after a reboot is not tested.
 - The power-cut test proves the order of the steps, not that a given disk keeps what was flushed.
-- For the rotation, the mock server and the agent share names that are not those of Vivo Control.
+- For the rotation, the mock server follows Yosef's description. The real server has not seen our request yet.
 
 ## Answered by the Rails side
 
@@ -140,8 +140,9 @@ offline, with `camera_offline` and `recording_gap`; Vivo Control opened its own 
 
 ## Still open
 
-- **Key rotation:** change the request to the real names (`algorithm`, `public_key`, `old_jws`, `new_jws`, no key in the
-  signed payload), then test it against develop.
+- **Key rotation:** test it against develop.
+- **Yosef, about the rotation:** when does a gateway get `key_retiring`? If Vivo Control has the new key but the gateway
+  lost it, can the old key start another rotation? Does the open connection stay open?
 - **The error answers** listed above, against develop.
 - **Mohamed:** the fixed user id for `vivo-agent` and the mode of `/data/vivo-agent`. After that: the systemd service,
   and moving the key of `vivocontrol-n150` out of the home folder, or registering it again.

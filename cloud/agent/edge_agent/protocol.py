@@ -1,7 +1,7 @@
 """Everything that has to match Vivo Control (Rails), in one place. The mock server uses these names too."""
 from dataclasses import dataclass
 
-# ---- confirmed by the Rails side: change only after they say so ----------------------------
+# All of this is confirmed by the Rails side: change it only after they say so.
 ALG = "ES256"
 TYP = "JWT"
 AUDIENCE = "vivo-rails"
@@ -25,6 +25,12 @@ ENROLL_KEY_ID = "kid"                           # in the answer
 TICKET_REQUEST = "jws"
 TICKET_FIELD = "ticket"
 TICKET_EXPIRES = "expires_at"                   # not used: a ticket is used at once
+# Rotate: {"algorithm", "public_key", "old_jws", "new_jws"}: the new key, and the signed message once from each key.
+# The new key is not in the signed message. What the answer holds is not described; a ticket with the new key proves it.
+ROTATE_ALGORITHM = "algorithm"
+ROTATE_PUBLIC_KEY = "public_key"
+ROTATE_BY_OLD = "old_jws"
+ROTATE_BY_NEW = "new_jws"
 
 # Errors: {"error": {"code": ..., "message": ..., "correlation_id": ...}}
 ERROR_FIELD = "error"
@@ -48,12 +54,6 @@ OLD_KEY_LIFETIME = 24 * 3600                    # after a rotation, unless the n
 # channel's method of that name. The names are settings, not constants: "health" is the only one so far.
 ACTION = "action"
 GATEWAY_ID = "gateway_id"
-
-# ---- NOT the real names yet: rotation. It must not run against Vivo Control before these are changed. ------
-# Yosef, 30 December 2026: {"algorithm", "public_key", "old_jws", "new_jws"}, and no key in the signed payload.
-ROTATE_NEW_KEY = "public_key"                   # in the signed payload
-ROTATE_BY_OLD = "signed_by_old_key"             # the same payload, signed twice
-ROTATE_BY_NEW = "signed_by_new_key"
 
 
 @dataclass(frozen=True)

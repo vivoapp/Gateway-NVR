@@ -102,7 +102,8 @@ class Tickets:
             self._later(self.timing.rotate_retry, e)
             return None
         except ApiError as e:
-            if e.code in REFUSED:
+            # When a rotation gets key_retiring is not described. The old key may still get tickets: ask for one.
+            if e.code in REFUSED - {p.KEY_RETIRING}:
                 raise
             self._later(self.timing.rotate_refused_retry, e)
             return None

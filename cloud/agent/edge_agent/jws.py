@@ -65,5 +65,5 @@ def ticket_payload(gateway_id: str, now: float) -> dict:
     return _payload(gateway_id, protocol.PURPOSE_TICKET, now)
 
 
-def rotate_payload(gateway_id: str, new_public_pem: str, now: float) -> dict:
-    return {**_payload(gateway_id, protocol.PURPOSE_ROTATE, now), protocol.ROTATE_NEW_KEY: new_public_pem}
+def rotate_payload(gateway_id: str, now: float) -> dict:
+    return _payload(gateway_id, protocol.PURPOSE_ROTATE, now)

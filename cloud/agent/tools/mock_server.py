@@ -4,7 +4,7 @@
 
 It listens on 127.0.0.1 only and keeps everything in memory. Signatures and key ids are checked with other
 code than the agent's (PyJWT, and the DER form made by the cryptography library), so one mistake cannot hide
-in both. The names come from edge_agent/protocol.py. Those of the rotation are still ours; the real server differs.
+in both. The names come from edge_agent/protocol.py; tests with every name written out check those.
 """
 from __future__ import annotations
 
@@ -80,7 +80,7 @@ class MockBackend:
         self.gateways: dict[str, Gateway] = {}
         self.keys: dict[str, Key] = {}
         self.tickets: dict[str, tuple[str, float]] = {}
-        self.nonces: dict[str, float] = {}
+        self.nonces: dict[tuple[str, str], float] = {}          # (kid, nonce): each works once per key
         self.simple_tokens: dict[str, str] = {}                 # test_token: token -> gateway id, used again and again
         self.issued: list[str] = []             # every ticket, so a test can look for them where they must not be
         self.requests: list[tuple[str, int, str]] = []          # (path, status, error code)
@@ -159,9 +159,10 @@ class MockBackend:
                 "verify_aud": False, "verify_iat": False})
         except jwt.PyJWTError:
             raise Problem(401, "invalid_signature") from None
-        if claims.get("aud") != p.AUDIENCE or claims.get("purpose") != purpose or type(claims.get("iat")) is not int \
+        if set(claims) != {"iss", "aud", "purpose", "iat", "nonce"} \
+                or claims["aud"] != p.AUDIENCE or claims["purpose"] != purpose or type(claims["iat"]) is not int \
                 or len(base64.urlsafe_b64decode(claims["nonce"] + "==")) != p.NONCE_BYTES \
-                or (key and claims.get("iss") != key.gateway_id):
+                or (key and claims["iss"] != key.gateway_id):
             raise Problem(401, "invalid_claims")
         if key and key.revoked:
             raise Problem(403, p.KEY_REVOKED)
@@ -171,7 +172,7 @@ class MockBackend:
             raise Problem(401, p.CLOCK_SKEW, **{p.SERVER_TIME: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))})
         return kid, claims
 
-    def _use_nonce(self, nonce: str) -> None:
+    def _use_nonce(self, *nonce: str) -> None:
         now = self.clock()
         self.nonces = {n: t for n, t in self.nonces.items() if now - t < p.NONCE_MEMORY}
         if nonce in self.nonces:
@@ -180,7 +181,7 @@ class MockBackend:
 
     def _ticket(self, body: bytes) -> dict:
         kid, claims = self._signed(json.loads(body)[p.TICKET_REQUEST], p.PURPOSE_TICKET)
-        self._use_nonce(claims["nonce"])
+        self._use_nonce(kid, claims["nonce"])
         key = self.keys[kid]
         if key.replaces:                        # the first ticket with the new key ends the old one
             self.keys.pop(key.replaces, None)
@@ -192,11 +193,15 @@ class MockBackend:
 
     def _rotate(self, body: bytes) -> dict:
         fields = json.loads(body)
+        if set(fields) != {p.ROTATE_ALGORITHM, p.ROTATE_PUBLIC_KEY, p.ROTATE_BY_OLD, p.ROTATE_BY_NEW} \
+                or fields[p.ROTATE_ALGORITHM] != p.ALG:
+            raise Problem(422, "invalid_request")
         old_kid, claims = self._signed(fields[p.ROTATE_BY_OLD], p.PURPOSE_ROTATE)
-        new_kid, pem = spki(claims.get(p.ROTATE_NEW_KEY))
+        new_kid, pem = spki(fields[p.ROTATE_PUBLIC_KEY])
         if self._signed(fields[p.ROTATE_BY_NEW], p.PURPOSE_ROTATE, pem) != (new_kid, claims) or new_kid == old_kid:
             raise Problem(401, "invalid_signature")
-        self._use_nonce(claims["nonce"])
+        self._use_nonce(old_kid, claims["nonce"])
+        self._use_nonce(new_kid, claims["nonce"])
         old = self.keys[old_kid]
         self.keys = {k: v for k, v in self.keys.items() if v.replaces != old_kid}           # an earlier try
         self.keys[new_kid] = Key(pem, old.gateway_id, replaces=old_kid)

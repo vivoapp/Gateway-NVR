@@ -30,9 +30,9 @@ def test_confirmed_values():
     assert (t.ping_interval, t.missed_pings, t.health_interval) == (3, 3, 30)
     assert (t.backoff_initial, t.backoff_max, t.jitter, t.stable_after) == (1, 60, 0.2, 60)
     assert (t.slow_initial, t.slow_max) == (600, 3600)
-    payload = rotate_payload("g", "PEM", 5.5)
+    payload = rotate_payload("g", 5.5)
     assert len(payload.pop("nonce")) == 22
-    assert payload == {"iss": "g", "aud": "vivo-rails", "purpose": "rotate", "iat": 5, "public_key": "PEM"}
+    assert payload == {"iss": "g", "aud": "vivo-rails", "purpose": "rotate", "iat": 5}
 
 
 @pytest.fixture
@@ -80,6 +80,33 @@ def test_the_requests_as_the_rails_side_described_them(server):
     assert payload == {"iss": "gw-1", "aud": "vivo-rails", "purpose": "ticket", "iat": 1798620000}
 
 
+def test_the_rotation_request_as_the_rails_side_described_it(server):
+    """Yosef, 30 December 2026. Every name is written out here, and the signatures are checked with PyJWT."""
+    old, new = SoftwareSigner.generate(), SoftwareSigner.generate()
+    server.answers = [(200, {})]
+    Api(server.url, clock=lambda: 1798620000.9).rotate(old, new, "gw-1")
+    (path, content_type, body), = server.seen
+    assert (path, content_type) == ("/api/gateway/v1/keys/rotate", "application/json")
+    assert set(body) == {"algorithm", "public_key", "old_jws", "new_jws"}
+    assert (body["algorithm"], body["public_key"]) == ("ES256", new.public_pem)
+    nonces = []
+    for name, key in (("old_jws", old), ("new_jws", new)):
+        assert jwt.get_unverified_header(body[name]) == {"alg": "ES256", "typ": "JWT", "kid": key.kid}
+        payload = jwt.decode(body[name], key.public_pem, algorithms=["ES256"], audience="vivo-rails",
+                             options={"verify_iat": False})
+        nonces.append(payload.pop("nonce"))
+        assert payload == {"iss": "gw-1", "aud": "vivo-rails", "purpose": "rotate", "iat": 1798620000}
+    assert len(nonces[0]) == 22 and nonces[0] == nonces[1]      # one message; a nonce counts once per key
+    assert "PRIVATE" not in json.dumps(body)
+
+
+@pytest.mark.parametrize("answer", [{}, {"kid": "something"}, [], b"", b"not JSON"])
+def test_the_answer_to_a_rotation_does_not_matter(server, answer):
+    """Not described by the Rails side. The ticket with the new key, right after it, is the proof."""
+    server.answers = [(200, answer)]
+    Api(server.url).rotate(SoftwareSigner.generate(), SoftwareSigner.generate(), "gw-1")
+
+
 @pytest.mark.parametrize("server_time", ["2026-12-30T08:00:00Z", "2026-12-30T08:00:00+00:00", "2026-12-30T08:00:00.000Z",
                                          "2026-12-30T08:00:00", "2026-12-30T13:30:00+05:30"])
 def test_clock_skew_as_the_rails_side_described_it(server, server_time):
@@ -118,9 +145,9 @@ def test_an_error_in_another_form(server, answer):
     assert (e.value.code, e.value.full) == ("unknown_error", "unknown_error (HTTP 422)")
 
 
-def refused(call, *args):
+def refused(call, *args, **fields):
     with pytest.raises(ApiError) as e:
-        call(*args)
+        call(*args, **fields)
     return e.value.status, e.value.code
 
 
@@ -260,7 +287,7 @@ def test_the_mock_server_is_strict(mock, gateway, registered, post):
     good = ticket_payload(registered, now)
     assert refused(post, compact_jws(SoftwareSigner.generate(), good)) == (401, "unknown_key")
     for wrong in ({"aud": "other"}, {"purpose": "rotate"}, {"iss": "other-gateway"}, {"iat": str(now)},
-                  {"nonce": b64url(b"short")}):
+                  {"nonce": b64url(b"short")}, {"public_key": "x"}):
         assert refused(post, compact_jws(signer, {**good, **wrong})) == (401, "invalid_claims"), wrong
     # a signature in DER form, the mistake that der_to_raw prevents
     signing_input = compact_jws(signer, good).rsplit(".", 1)[0]
@@ -344,12 +371,16 @@ def test_rotation(mock, gateway, registered, due, state_dir):
 def test_rotation_request_is_signed_by_both_keys(mock, gateway, registered):
     old, new, third = gateway().signer(), SoftwareSigner.generate(), SoftwareSigner.generate()
     api = Api(mock.url)
-    payload = rotate_payload(registered, new.public_pem, mock.clock())
+    payload = rotate_payload(registered, mock.clock())
 
-    def send(a, b, other=payload):
-        return api._post(p.ROTATE_PATH, {p.ROTATE_BY_OLD: compact_jws(a, payload),
-                                         p.ROTATE_BY_NEW: compact_jws(b, other)})
+    def send(a, b, other=payload, **more):
+        return api._post(p.ROTATE_PATH, {p.ROTATE_ALGORITHM: "ES256", p.ROTATE_PUBLIC_KEY: new.public_pem,
+                                         p.ROTATE_BY_OLD: compact_jws(a, payload),
+                                         p.ROTATE_BY_NEW: compact_jws(b, other), **more})
     assert refused(send, new, new) == (401, "unknown_key")
+    assert refused(send, old, new, **{p.ROTATE_ALGORITHM: "RS256"}) == (422, "invalid_request")
+    assert refused(send, old, new, **{p.ROTATE_PUBLIC_KEY: third.public_pem}) == (401, "invalid_signature")
+    assert refused(send, old, new, {**payload, "purpose": "ticket"}) == (401, "invalid_claims")
     assert refused(send, old, old) == (401, "invalid_signature")
     assert refused(send, old, third) == (401, "invalid_signature")
     assert refused(send, old, new, {**payload, "iat": payload["iat"] - 1}) == (401, "invalid_signature")
@@ -379,6 +410,33 @@ def test_old_key_works_while_rotation_does_not(mock, gateway, registered, due):
         assert tickets.get() in mock.tickets
     assert gateway().signer().kid == old
     assert len(mock.faults[p.ROTATE_PATH]) == 4                 # not tried again at once
+
+
+def test_key_retiring_as_the_answer_to_a_rotation(mock, gateway, registered, due, monkeypatch):
+    """The old key still works, so the gateway must stay connected with it and not wait like a revoked one."""
+    from tools.mock_server import Problem
+
+    def retiring(_body):
+        raise Problem(403, "key_retiring")
+    monkeypatch.setattr(mock, "_rotate", retiring)
+    old, tickets = gateway().signer().kid, due()
+    tickets.rotate_if_due()
+    for _ in range(2):
+        assert tickets.get() in mock.tickets
+    assert [r[0] for r in mock.requests].count(p.ROTATE_PATH) == 1                          # not tried again at once
+    assert due(90).get() in mock.tickets                        # after a restart: the rotation is refused again
+    assert [r[0] for r in mock.requests].count(p.ROTATE_PATH) == 2 and gateway().signer().kid == old
+
+
+def test_revoked_during_a_rotation(mock, gateway, registered, due):
+    old = gateway().signer().kid
+    mock.faults[p.ROTATE_PATH] = ["lost request"]
+    due().rotate_if_due()
+    mock.set_revoked(registered)
+    assert refused(due(90).get) == (403, "key_revoked")
+    assert gateway().signer().kid == old and gateway().read().pending_key                   # both keys are kept
+    mock.set_revoked(registered, False)
+    assert due(90).get() in mock.tickets and gateway().signer().kid != old
 
 
 def test_old_key_ends_after_24_hours(mock, gateway, registered, due):
