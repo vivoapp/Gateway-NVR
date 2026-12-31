@@ -6,6 +6,9 @@
 #   S3_ENDPOINT_URL  S3_REGION  S3_BUCKET  S3_KEY_PREFIX  S3_ACCESS_KEY  S3_SECRET_KEY
 # That way one image and one config file work on every gateway, and no secret is in Git.
 #
+# UPLOAD_STREAM ("main" or "sub") is not here either, because both uploaders of a gateway use this file. It comes
+# from .env (substream) or main.env (main stream), next to compose.yaml. Without it the uploader does not start.
+#
 # An unknown or misspelled setting stops the service with an error (it is never ignored).
 # After changing this file: docker compose up -d   (recreates the container with the new file).
 

@@ -17,6 +17,7 @@ from . import store as st
 from .config import Config
 from .gaps import STUCK_PREFIX
 from .index import IndexSink, build_record, make_sink
+from .mp4info import video_fields
 from .segment import parse_segment_name
 from .storage import PAUSING_KINDS, IntegrityError, S3Storage, classify, remote_matches
 
@@ -289,13 +290,14 @@ class Service:
                 log.error("event=missing key=%s", key)
                 return "skipped"
             size, sha, md5_hex, md5_b64 = hash_file(path)
+            video, video_problem = video_fields(path)       # reads the header only; never raises
             after = path.stat()
             if (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
                 self.store.requeue(key, self.clock() + max(self.cfg.scan_interval, 1.0),
                                    "file changed while hashing")
                 log.info("event=still_changing key=%s", key)
                 return "skipped"
-            self.store.set_hash(key, size, sha, md5_hex)
+            self.store.set_file_info(key, size, sha, md5_hex, video)
 
             remote = self.storage.head(key)
             if remote is None:
@@ -323,6 +325,8 @@ class Service:
                 return "skipped"
 
             self.store.mark_uploaded(key, remote.etag, self.clock())
+            if video_problem:             # the upload is fine; only the index record is incomplete
+                log.warning("event=video_info_missing key=%s error=%s", key, video_problem)
             self._file_failures.pop(key, None)
             with self._lock:
                 self._outage_streak = 0
@@ -389,7 +393,7 @@ class Service:
         for row in self.store.unsent_index(limit):
             key = row["key"]
             try:
-                record = build_record(row, self.cfg.bucket)
+                record = build_record(row, self.cfg.bucket, self.cfg.stream)
             except Exception as exc:              # a record that cannot even be built never will be
                 self.store.mark_index_skipped(key)
                 log.error("event=index_skipped key=%s reason=cannot_build_record error=%s: %s",

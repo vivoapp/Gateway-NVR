@@ -129,6 +129,7 @@ on the gateway they are in `/etc/vivo/cloud.env` (template: `deploy/cloud.env.ex
 |---|---|---|
 | `[service] watch_dir` | required | Folder with `<camera>/<date>/<file>.mp4` (the recorder's substream folder) |
 | `state_db` | `state.db` | SQLite file with the status of every segment (rebuildable) |
+| `stream` | required | `main` or `sub`: which stream this uploader handles, written into every index record. Environment: `UPLOAD_STREAM` |
 | `nominal_duration` | 60 | Seconds; segment end = start + this, only for names without an end time |
 | `scan_interval` | 2 | Seconds between scans |
 | `recent_days` | 2 | Normal scans look at the date folders of the last N UTC days |
@@ -176,13 +177,31 @@ same config file work (`./test.sh second-check` proves it).
 ```json
 {"schema":1,"camera_id":"VIVO-CAM-01","start_utc":"2026-10-29T06:18:24Z","end_utc":"2026-10-29T06:19:24Z",
  "bucket":"vivo-segments","key":"site-001/VIVO-CAM-01/2026-10-29/VIVO-CAM-01_20261029T061824Z_20261029T061924Z.mp4",
- "size":1048576,"sha256":"...","etag":"...","uploaded_at":"2026-10-29T06:19:30Z"}
+ "size":1048576,"sha256":"...","etag":"...","uploaded_at":"2026-10-29T06:19:30Z",
+ "stream":"sub","codec":"h264","width":640,"height":360,"fps":15.0,"duration_s":59.974}
 ```
+
+| Field | Where it comes from |
+|---|---|
+| `camera_id`, `start_utc`, `end_utc` | The file name |
+| `size`, `sha256` | Reading the whole file |
+| `etag`, `uploaded_at` | The storage's answer, and the clock when the upload was verified |
+| `bucket`, `key` | The settings and the file's folder and name |
+| `stream` | This uploader's own setting, `main` or `sub`; never guessed |
+| `codec`, `width`, `height`, `fps`, `duration_s` | The file's MP4 header. `codec` is `h264` or `hevc`, `fps` is the average of the file (ffprobe's `avg_frame_rate`), `duration_s` is in seconds with up to 3 decimals. A value that cannot be read is `null` |
+
+Two things to know when reading these records:
+
+- **Picture size:** if a camera changes its picture size in the middle of a recording, the header keeps the first size,
+  and so does the record. The video itself is not affected.
+- **Older records:** those written before version 0.1.1 do not have the last six fields. The recorder's cleanup and
+  Vivo's backend count a record without `stream` as main stream. So whatever sends older **substream** records to the
+  backend must add `"stream":"sub"` to them; the index folder they come from says which uploader wrote them.
 
 The default sink appends to `index/index-<date>.jsonl`. How the records reach Vivo's backend is not decided yet; a
 different sink can be added in `index.py` without touching the uploader. A failing sink never blocks uploads, and a
 record may repeat after a crash, so readers should treat `key` as unique. `end_utc` is exact to the second (it comes
-from the file name); the real duration is in the MP4 header.
+from the file name); `duration_s` is the exact length.
 
 ### Log lines
 
@@ -199,6 +218,7 @@ One line per event, `key=value` style. The ones to know:
 | `stats` | uploads, bytes, Mbps, `cpu_pct`, `rss_mb`, pending, workers, limit |
 | `segment_stuck` | ERROR: a file failed 12 times in a row; it is now retried once an hour (`gaps` lists it) |
 | `index_skipped` | ERROR: one index record was given up (the sink refused it 10 times while taking others); the upload is fine |
+| `video_info_missing` | WARNING: the upload is fine, but the MP4 header could not be read, so video values in the index record are `null` |
 | `pruned` | old uploaded segments were forgotten in the state file |
 | `ignored_name`, `index_failed`, `loop_error` | a name outside the format / the index sink failed / an unexpected error in the loop |
 
@@ -222,6 +242,7 @@ more tests run against the real MinIO. A real run is saved in `logs/docker-test-
 | `test_errors.py` | Error kinds, pause on wrong credentials or full storage, one bad file delays only itself, delete guard |
 | `test_speed_workers.py` | Speed limit applied once, parallel cameras, order per camera, outage stops all workers |
 | `test_index.py` | Index record contents, sent once, failing sink, default file sink |
+| `test_video_fields.py` | The six fields `stream`, `codec`, `width`, `height`, `fps`, `duration_s` for main and sub, against two real files; damaged headers, update from the previous version, the required setting |
 | `test_status_and_config.py` | The `status` command, environment overrides |
 | `test_acceptance.py` | The M19 checker passes a good run and fails on each kind of damage |
 | `test_gaps.py` | M20 gap report: only "never uploaded and file gone" is a gap; stuck segments are reported separately |
@@ -235,6 +256,7 @@ more tests run against the real MinIO. A real run is saved in `logs/docker-test-
 ```
 segment_uploader/   the product (about 1,200 lines):
                     config.py  segment.py (file names)  store.py (SQLite)  storage.py (S3, speed limit, error kinds)
+                    mp4info.py (codec, size, fps, length from the MP4 header)
                     index.py (index record + sinks)  gaps.py (M20 gap report)  service.py (the logic)  __main__.py (CLI)
 deploy/             the gateway setup (compose.yaml, config.gateway.toml, cloud.env.example) and the PC test setup
                     (compose.test.yaml, test.sh); see deploy/README.md

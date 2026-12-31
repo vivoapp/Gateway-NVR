@@ -3,6 +3,7 @@
 [service]
 watch_dir = "recordings"          # the recorder writes finished segments here
 state_db = "state/state.db"       # SQLite file with the status of every segment
+stream = "sub"                    # required: "main" or "sub", written into every index record (or UPLOAD_STREAM)
 # Only finished segments are uploaded:
 #   <watch_dir>/<camera_id>/<YYYY-MM-DD>/<camera_id>_<start>Z_<end>Z.mp4     (UTC, YYYYMMDDTHHMMSS; the older name without
 #   the end time is also accepted). The recorder writes <name>.mp4.part and renames it when the segment is complete.

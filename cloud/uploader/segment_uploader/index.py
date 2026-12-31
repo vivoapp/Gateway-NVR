@@ -21,13 +21,18 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .config import Config
+from .mp4info import VIDEO_FIELDS
 from .segment import iso_utc
 
 SCHEMA_VERSION = 1
 
 
-def build_record(row, bucket: str) -> dict:
-    """The index record for one uploaded segment (`row` is a row of the state file)."""
+def build_record(row, bucket: str, stream: str) -> dict:
+    """The index record for one uploaded segment (`row` is a row of the state file).
+
+    `stream` is this instance's own setting ("main" or "sub"). The five video values come from the
+    file's MP4 header; one that could not be read is null, so every record has the same names.
+    """
     return {
         "schema": SCHEMA_VERSION,
         "camera_id": row["camera_id"],
@@ -39,6 +44,8 @@ def build_record(row, bucket: str) -> dict:
         "sha256": row["sha256"],
         "etag": row["etag"],
         "uploaded_at": iso_utc(int(row["uploaded_at"])),
+        "stream": stream,
+        **{name: row[name] for name in VIDEO_FIELDS},
     }
 
 

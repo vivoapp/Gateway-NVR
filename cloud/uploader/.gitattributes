@@ -4,3 +4,4 @@ run.sh text eol=lf
 *.toml text eol=lf
 *.yml text eol=lf
 Dockerfile text eol=lf
+*.mp4 binary

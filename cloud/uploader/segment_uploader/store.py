@@ -6,6 +6,8 @@ import threading
 from contextlib import contextmanager
 from pathlib import Path
 
+from .mp4info import VIDEO_FIELDS
+
 PENDING, UPLOADING, UPLOADED, CONFLICT, MISSING = (
     "pending", "uploading", "uploaded", "conflict", "missing")
 
@@ -28,14 +30,20 @@ CREATE TABLE IF NOT EXISTS segments (
     first_seen      REAL NOT NULL,
     uploaded_at     REAL,
     local_deleted   INTEGER NOT NULL DEFAULT 0,   -- unused: kept so older state files still open
-    index_sent      INTEGER NOT NULL DEFAULT 0    -- 1 once the index record was handed to the sink, 2 = given up (a record that cannot be built)
+    index_sent      INTEGER NOT NULL DEFAULT 0,   -- 1 once the index record was handed to the sink, 2 = given up (a record that cannot be built)
+    codec           TEXT,               -- these five: from the MP4 header, read together with the hashes.
+    width           INTEGER,            -- Kept here because the local file may be gone when the index
+    height          INTEGER,            -- record is written. NULL = not readable, or uploaded by a version
+    fps             REAL,               -- before 0.1.1
+    duration_s      REAL
 );
 CREATE INDEX IF NOT EXISTS idx_segments_due ON segments (state, next_attempt_at);
 """
 
 # Columns added after the first version. A state file made by an older version gets them on start.
 _ADDED_COLUMNS = {"camera_id": "TEXT", "start_utc": "INTEGER", "end_utc": "INTEGER",
-                  "index_sent": "INTEGER NOT NULL DEFAULT 0"}
+                  "index_sent": "INTEGER NOT NULL DEFAULT 0",
+                  "codec": "TEXT", "width": "INTEGER", "height": "INTEGER", "fps": "REAL", "duration_s": "REAL"}
 
 
 def read_counts(db_path: str | Path) -> dict[str, int]:
@@ -141,8 +149,13 @@ class Store:
         self._exec("UPDATE segments SET state=?, attempts=attempts+1 WHERE key=?", (UPLOADING, key))
         return self.get(key)["attempts"]
 
-    def set_hash(self, key: str, size: int, sha256: str, md5: str) -> None:
-        self._exec("UPDATE segments SET size=?, sha256=?, md5=? WHERE key=?", (size, sha256, md5, key))
+    def set_file_info(self, key: str, size: int, sha256: str, md5: str, video: dict) -> None:
+        """What was read from the local file: its hashes and the video values (mp4info.VIDEO_FIELDS).
+
+        One statement, so the video values do not cost a second commit (fsync) per segment.
+        """
+        self._exec("UPDATE segments SET size=?, sha256=?, md5=?, codec=?, width=?, height=?, fps=?, duration_s=?"
+                   " WHERE key=?", (size, sha256, md5, *(video[name] for name in VIDEO_FIELDS), key))
 
     def mark_uploaded(self, key: str, etag: str, now: float) -> None:
         self._exec("UPDATE segments SET state=?, etag=?, uploaded_at=?, last_error=NULL WHERE key=?",

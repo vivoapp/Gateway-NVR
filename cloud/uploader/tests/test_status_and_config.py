@@ -12,6 +12,7 @@ def write_config(tmp_path, cfg, extra=""):
 [service]
 watch_dir = "{cfg.watch_dir.as_posix()}"
 state_db = "{cfg.state_db.as_posix()}"
+stream = "sub"
 {extra}
 [s3]
 endpoint_url = "{cfg.endpoint_url}"
@@ -71,5 +72,6 @@ def test_site_settings_can_come_from_the_environment_only(tmp_path, monkeypatch)
     monkeypatch.setenv("S3_BUCKET", "vivo-prod")
     monkeypatch.setenv("S3_REGION", "eu-central-003")
     monkeypatch.setenv("S3_KEY_PREFIX", "site-042")
+    monkeypatch.setenv("UPLOAD_STREAM", "main")
     cfg = load_config(f)
     assert (cfg.bucket, cfg.region, cfg.key_prefix) == ("vivo-prod", "eu-central-003", "site-042")

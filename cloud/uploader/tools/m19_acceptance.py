@@ -9,6 +9,8 @@ for every object, and compares:
   3. the bucket holds exactly the uploaded segments, no extra, no missing  (exactly once)
   4. in the log, no segment has more than one `event=uploaded`             (exactly once, if --log given)
   5. every uploaded segment has an index record with the right values      (index complete)
+     (`stream` = this uploader's setting; codec, width, height, fps and duration_s are read again from the
+     local file. Records written before version 0.1.1 do not have these six; they are counted and printed.)
   6. local files are unchanged since `snapshot`                            (never changes local files)
 
     python tools/m19_acceptance.py snapshot --config CONFIG --out manifest.json     (start of the run)
@@ -46,6 +48,7 @@ from botocore.exceptions import ClientError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from segment_uploader.config import load_config  # noqa: E402
+from segment_uploader.mp4info import VIDEO_FIELDS, video_fields  # noqa: E402
 from segment_uploader.segment import parse_segment_name  # noqa: E402
 from segment_uploader.service import iter_local_files  # noqa: E402
 from segment_uploader.storage import S3Storage  # noqa: E402
@@ -259,7 +262,7 @@ def verify(cfg, manifest=None, log_events=None, deep=False, grace: float = 30.0)
     by_key = defaultdict(list)
     for r in records:
         by_key[r["key"]].append(r)
-    missing, wrong, fresh_idx = [], [], 0
+    missing, wrong, fresh_idx, older, unreadable = [], [], 0, 0, 0
     for key, row in uploaded.items():
         recs = by_key.get(key)
         if not recs:
@@ -273,6 +276,17 @@ def verify(cfg, manifest=None, log_events=None, deep=False, grace: float = 30.0)
         if (r["sha256"] != row["sha256"] or r["size"] != row["size"] or r["bucket"] != cfg.bucket
                 or r["camera_id"] != info_name.camera_id or r["start_utc"] != info_name.start_iso):
             wrong.append(key)
+        elif "stream" not in r:
+            older += 1                         # written by a version before 0.1.1
+        elif r["stream"] != cfg.stream or any(name not in r for name in VIDEO_FIELDS):
+            wrong.append(key)
+        else:
+            unreadable += any(r[name] is None for name in VIDEO_FIELDS)
+            path = local.get(key)
+            if path is not None:
+                video, _ = video_fields(path)
+                if path.exists() and any(r[name] != video[name] for name in VIDEO_FIELDS):
+                    wrong.append(key)
     repeats = sum(len(v) - 1 for v in by_key.values())
     stray = {k for k in set(by_key) - set(uploaded) if iso_to_epoch(by_key[k][0]["uploaded_at"]) <= cut}
     chk.add("every uploaded segment has a correct index record", not missing and not wrong and not stray,
@@ -281,6 +295,8 @@ def verify(cfg, manifest=None, log_events=None, deep=False, grace: float = 30.0)
             + (f"; MISSING: {examples(missing)}" if missing else "")
             + (f"; wrong values: {examples(wrong)}" if wrong else "")
             + (f"; for segments not marked uploaded: {examples(stray)}" if stray else "")
+            + (f"; {older} from before version 0.1.1, without stream and video values" if older else "")
+            + (f"; {unreadable} with a video value that could not be read (null)" if unreadable else "")
             + (f" ({repeats} repeated records, allowed)" if repeats else ""))
 
     # 6. local files untouched

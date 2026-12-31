@@ -153,7 +153,41 @@ Vivo's reviewer found no blockers and two small fixes, both done: `prune()` now 
 it (new test, which fails without the fix), and `.test/` is ignored in `cloud/uploader/.gitignore`. Result:
 154 passed, 3 skipped (real MinIO) without Docker.
 
-## 7. Still to do
+## 7. Six new index fields (31 December, version 0.1.1)
+
+Every index record now also has `stream`, `codec`, `width`, `height`, `fps` and `duration_s`. Run on a PC (Docker
+Desktop, MinIO as the storage). **Not yet run on the gateway.**
+
+**Automated tests:** 182 passed, none failed, none skipped, the real-MinIO tests included (157 before this change,
+25 new; `tests/test_video_fields.py`).
+
+**Both uploaders side by side, with the update from the previous version.** The real deploy files were used
+(`compose.yaml`; for the main stream also `compose.main.yaml` and `main.env`); only the folders and the storage were
+replaced. Each uploader first ran the version before this change, then was updated with `docker compose up -d` and kept
+its state file.
+
+| Check | Substream | Main stream |
+|---|---|---|
+| Records from before the update | 20, unchanged | 20, unchanged |
+| New records with all six fields filled | 22 of 22, all `"stream":"sub"` | 22 of 22, all `"stream":"main"` |
+| Real videos (made with ffmpeg) compared with ffprobe | 2 of 2 equal: H.264 640x360 15 fps 60.0 s; H.265 640x360 25 fps 59.96 s | 2 of 2 equal: H.265 2560x1440 15 fps, 8.0 s and 12.2 s |
+| M19 checker, `--strict` | PASS: 42 of 42 uploaded, size and SHA-256 match, none twice | PASS: 42 of 42 uploaded, size and SHA-256 match, none twice |
+
+**Other checks**
+
+| Check | Result |
+|---|---|
+| `UPLOAD_STREAM` missing | Compose stops with a message; the uploader itself also refuses to start |
+| Recorder's cleanup (`recorder/tools/main_upload.py`) with the new main index | 42 of 42 upload names removed as verified |
+| The same, with the main records changed to `sub` on purpose | 22 names stay for ever: the reason a wrong or missing setting is refused |
+| Damaged or cut MP4 headers (over 350 variants) | No error; the upload goes on, the values are `null` with one warning |
+| Uneven frame times (ffprobe: `r_frame_rate` 30, `avg_frame_rate` 16.39) | `fps` is 16.39, the average |
+| Picture size changed from 2560x1440 to 1920x1080 inside one file | **Known limit:** the record keeps the header's 2560x1440. Uploading and checksums are not affected; no size change is planned |
+| Going back to the version before, with the updated state file | Starts, nothing is uploaded again |
+| The 18 M20 recovery tests, `--quick` (upload step changed, so run again) | 18 of 18 passed |
+| Extra time per file | 0.07 to 0.16 ms for the header; the checksums of the same files take 3.3 to 11.3 ms |
+
+## 8. Still to do
 
 - **24-hour acceptance run on the gateway** with 10 real cameras and Backblaze B2: checks, rate and CPU for the report.
   Needs: B2 endpoint, bucket and site prefix from Simon; `/etc/vivo/cloud.env` filled and readable by the `haris` user;
@@ -162,4 +196,4 @@ it (new test, which fails without the fix), and `.test/` is ignored in `cloud/up
   them the catch-up time and the retention days are fixed.
 - **Index delivery:** how the index records reach Vivo's backend is not decided; the default file sink writes
   `index-<date>.jsonl` and a different sink can be added in `index.py`.
-- Optional: an exact `duration_s` in the index record (read from the MP4 header), if Vivo wants it.
+- **The six index fields on the gateway:** update both uploaders and look at new index lines of real camera files.

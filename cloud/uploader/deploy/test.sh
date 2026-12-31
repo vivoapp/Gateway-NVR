@@ -30,7 +30,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")" || exit 1
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 
 TEST_DIR=.test
-export TEST_DIR CLOUD_ENV_FILE="$TEST_DIR/cloud.env"
+export TEST_DIR CLOUD_ENV_FILE="$TEST_DIR/cloud.env" UPLOAD_STREAM=sub
 DC=(docker compose -f compose.yaml -f compose.test.yaml)
 
 if [[ -t 1 ]]; then B=$'\033[1m'; G=$'\033[32m'; R=$'\033[31m'; N=$'\033[0m'; else B=""; G=""; R=""; N=""; fi

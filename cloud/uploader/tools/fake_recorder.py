@@ -9,13 +9,42 @@ Like the real recorder it writes each segment as `<name>.mp4.part` and renames i
 finished, so the uploader never sees half-written files. With `--end-in-name` the finished file carries the
 end time too (`<camera_id>_<start>Z_<end>Z.mp4`, the name the M7 archiver will use).
 
+Each file has a real MP4 header (codec, picture size, frame rate, length) and random bytes as its video, so the
+uploader can read the header but no player can show a picture.
+
     python tools/fake_recorder.py --dir recordings --cameras 2 --interval 3 --size-mb 2
+    python tools/fake_recorder.py --dir recordings/main --codec hevc --width 2560 --height 1440 --segment-seconds 10
 """
 import argparse
 import os
+import struct
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+
+FOURCC = {"h264": b"avc1", "hevc": b"hev1"}
+
+
+def box(kind: bytes, *parts: bytes) -> bytes:
+    body = b"".join(parts)
+    return struct.pack(">I4s", 8 + len(body), kind) + body
+
+
+def mp4_file(size: int, seconds: float = 60.0, fps: float = 15, codec: str = "h264",
+             width: int = 640, height: int = 360) -> bytes:
+    """An MP4 of `size` bytes: a header with these values, then random bytes (at least one) as the video."""
+    frames, scale = round(seconds * fps), round(fps * 1000)         # every frame lasts 1000 / scale seconds
+    stsd = box(b"stsd", struct.pack(">II", 0, 1), box(FOURCC[codec], bytes(78)))
+    stts = box(b"stts", struct.pack(">IIII", 0, 1, frames, 1000))
+    mdia = box(b"mdia",
+               box(b"mdhd", struct.pack(">IIIIII", 0, 0, 0, scale, frames * 1000, 0)),
+               box(b"hdlr", struct.pack(">II4s12x", 0, 0, b"vide"), b"video\0"),
+               box(b"minf", box(b"stbl", stsd, stts)))
+    tkhd = box(b"tkhd", bytes(76), struct.pack(">II", width << 16, height << 16))
+    mvhd = box(b"mvhd", struct.pack(">IIIII", 0, 0, 0, 1000, round(seconds * 1000)), bytes(80))
+    head = box(b"ftyp", b"isom", bytes(4), b"isom") + box(b"moov", mvhd, box(b"trak", tkhd, mdia))
+    return head + box(b"mdat", os.urandom(max(size - len(head) - 8, 1)))
 
 
 def main() -> None:
@@ -30,7 +59,11 @@ def main() -> None:
                     help="name finished files <camera>_<start>Z_<end>Z.mp4, like the real recorder (M7); "
                          ".part files keep the short name <camera>_<start>Z.mp4.part")
     ap.add_argument("--segment-seconds", type=float, default=60.0,
-                    help="with --end-in-name: length of a segment, used for the end time in the name")
+                    help="length of a segment: written in the MP4 header, and with --end-in-name also in the name")
+    ap.add_argument("--codec", choices=sorted(FOURCC), default="h264")
+    ap.add_argument("--width", type=int, default=640)
+    ap.add_argument("--height", type=int, default=360)
+    ap.add_argument("--fps", type=float, default=15)
     ap.add_argument("--count", type=int, default=0, help="segments per camera (0 = run forever)")
     ap.add_argument("--start-hours-ago", type=float, default=0,
                     help="simulate a clock that starts this many hours ago (for compressed long runs)")
@@ -61,7 +94,8 @@ def main() -> None:
                     continue
                 part = cam_dir / f"{camera_id}_{stamp}Z.mp4.part"
                 with open(part, "wb") as f:
-                    f.write(os.urandom(max(int(args.size_mb * 1024 * 1024), 1)))
+                    f.write(mp4_file(int(args.size_mb * 1024 * 1024), args.segment_seconds, args.fps, args.codec,
+                                     args.width, args.height))
                 os.replace(part, final)                 # atomic: file appears complete
                 print(f"recorded {final} ({final.stat().st_size} bytes)", flush=True)
             if args.retain_minutes > 0:

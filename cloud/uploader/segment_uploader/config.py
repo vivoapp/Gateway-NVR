@@ -7,6 +7,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
+STREAMS = ("main", "sub")
+
+
 @dataclass
 class Config:
     watch_dir: Path
@@ -15,6 +18,9 @@ class Config:
     endpoint_url: str | None = None
     region: str = "us-east-1"
     key_prefix: str = ""
+    # Which stream this instance uploads: "main" or "sub". Written into every index record. The main and
+    # the substream uploader run the same code, so each one must be told; load_config refuses to guess.
+    stream: str = ""
     access_key: str | None = None
     secret_key: str | None = None
     # A file ending in .mp4 is finished: the recorder renames <name>.mp4.part to <name>.mp4
@@ -52,7 +58,7 @@ class Config:
         return f"{prefix}/{rel_path}" if prefix else rel_path
 
 
-SERVICE_KEYS = {"watch_dir", "state_db", "nominal_duration", "scan_interval", "recent_days",
+SERVICE_KEYS = {"watch_dir", "state_db", "stream", "nominal_duration", "scan_interval", "recent_days",
                 "full_scan_interval", "stats_interval", "backoff_initial", "backoff_max", "batch_size",
                 "connect_timeout", "read_timeout", "upload_limit_mbps", "workers", "state_keep_days"}
 INDEX_KEYS = {"sink", "dir"}
@@ -88,6 +94,7 @@ def load_config(path: str | os.PathLike) -> Config:
         region=os.environ.get("S3_REGION") or s3.get("region", "us-east-1"),
         key_prefix=os.environ.get("S3_KEY_PREFIX") if os.environ.get("S3_KEY_PREFIX") is not None
         else s3.get("key_prefix", ""),
+        stream=os.environ.get("UPLOAD_STREAM") or svc.get("stream", ""),
         # Credentials: environment wins over the file, so secrets need not be committed.
         access_key=os.environ.get("S3_ACCESS_KEY") or s3.get("access_key"),
         secret_key=os.environ.get("S3_SECRET_KEY") or s3.get("secret_key"),
@@ -109,6 +116,10 @@ def load_config(path: str | os.PathLike) -> Config:
         raise ValueError("no key prefix: set s3.key_prefix in the config file or S3_KEY_PREFIX in the "
                          "environment (use the site id). It keeps this site's objects in their own folder "
                          "and limits what the uploader may delete.")
+    if cfg.stream not in STREAMS:
+        raise ValueError(f"stream is {cfg.stream!r}: set service.stream in the config file or UPLOAD_STREAM in the "
+                         "environment to \"main\" or \"sub\". It is written into every index record and is never "
+                         "guessed.")
     if cfg.workers < 1:
         raise ValueError("service.workers must be at least 1")
     if cfg.state_keep_days < 0:
