@@ -1,6 +1,7 @@
 """The scan against fake cameras over real HTTP and UDP on this machine."""
 import socket
 import sys
+import time
 
 import pytest
 
@@ -171,6 +172,26 @@ def test_discovery_asks_again_when_the_first_question_is_lost(lab):
     lab.camera(A, answers_discovery=False)
     r = lab.responder(A, probe_match(A, lab.port), ignore_first=1)
     assert lab.scan(A)[A]["answered_discovery"] and len(r.questions) == 2
+
+
+def test_discovery_waits_after_the_last_question_however_long_sending_takes(lab, monkeypatch):
+    """On the gateway, asking 254 addresses takes about 6 s, longer than the whole wait of 4 s."""
+    first, last = lab.responder(A, probe_match(A, lab.port)), lab.responder(C, probe_match(C, lab.port), ignore_first=1)
+
+    timeouts = set()
+
+    class SlowSocket(socket.socket):
+        def sendto(self, *args):
+            time.sleep(0.05)
+            timeouts.add(self.gettimeout())
+            return super().sendto(*args)
+
+    monkeypatch.setattr(socket, "socket", SlowSocket)
+    silent = [f"127.0.0.{n}" for n in range(20, 30)]                    # sending takes 0.6 s, waiting 0.4 s
+    found = wsdiscovery.discover([A, *silent, C], multicast=False, seconds=0.4, port=lab.udp)
+    assert set(found) == {A, C}
+    assert timeouts == {None}                                           # no question is skipped because of a short timeout
+    assert len(first.questions) == 1 and len(last.questions) == 2       # who answered is not asked again
 
 
 def test_discovery_ignores_other_devices_and_garbage(lab):

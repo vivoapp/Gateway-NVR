@@ -1,6 +1,6 @@
 # M4 ONVIF discovery: test report
 
-30 December 2026 · Haris H · **PC tests: pass. Gateway run of 28 December: 9 of 10 cameras pass; cam05 was already offline.**
+31 December 2026 · Haris H · **PC tests: pass. Gateway run of 28 December: 9 of 10 cameras pass; cam05 was already offline.**
 
 ## Summary
 
@@ -9,13 +9,15 @@
 - **Open, not an M4 problem:** cam05 (192.168.30.205) has been offline since 24 December, before this test (known issue,
   confirmed by Izzatullokh on 28 and 29 December). The tool correctly listed it as not discovered, with the reason.
 - **Found in review:** a scan without `--subnet` cannot find an unlisted camera on the gateway, because the firewall drops
-  its reply. The tool now prints a hint and the README's first scan uses `--subnet`. **Open:** a real `--subnet` scan.
-- **PC, fake cameras:** 54 of 54 automated tests pass on Windows and on Linux, over real HTTP and UDP.
+  its reply. The tool now prints a hint and the README's first scan uses `--subnet`. The first real
+  `--subnet` scan (31 December, 02:04 UTC) found four unlisted devices, and a bug in the wait for answers, now fixed.
+  **Open:** one more scan with the fixed version.
+- **PC, fake cameras:** 55 of 55 automated tests pass on Windows and on Linux, over real HTTP and UDP.
 
 | System | Python | Result |
 |---|---|---|
-| Windows 10 | 3.13 | 54 of 54 pass |
-| Ubuntu 24.04.5, x86_64 (Docker container on the PC) | 3.12.3 | 54 of 54 pass, none skipped |
+| Windows 10 | 3.13 | 55 of 55 pass |
+| Ubuntu 24.04.5, x86_64 (Docker container on the PC) | 3.12.3 | 55 of 55 pass, none skipped |
 
 ## Written scope
 
@@ -40,6 +42,17 @@ Run on the reference gateway by Izzatullokh.
 | ONVIF turned on again (`scan --no-login`) | cam10 is seen again; 9 of 10 seen |
 | Multicast replies through the firewall | Dropped. 192.168.30.104, a device not in `cameras.yaml`, answered every scan; the firewall log shows its blocked replies (source port 3702), so the results do not mention it (found by Izzatullokh) |
 
+### Scan with `--subnet`, 31 December 2026, 02:04 UTC
+
+Run on the reference gateway by Izzatullokh. No recording was affected.
+
+| Item | Result |
+|---|---|
+| Unlisted devices found | 4: 192.168.30.104, 192.168.30.31, 192.168.30.75 and 192.168.30.128, all "discovered, not read". That is as designed: an unlisted device gets no login |
+| Bug found | Every device showed "does not answer WS-Discovery", also our own cameras. Asking 254 addresses takes about 6 s on the gateway, but the 4 s wait for answers started before that and was over too early |
+| Fix | The wait starts after the last question of each round. Izzatullokh tried this change on the gateway: 10 devices answered in 14 s, the 9 working cameras and 192.168.30.104 (model YML12D_IRN) |
+| The other three devices | They answer from another port, so the firewall still drops their replies. They are found by their address, which is enough |
+
 ### Camera models
 
 As read on 28 December 2026. The main streams were changed to 750 kbps on 30 December, so the main stream's bitrate below is
@@ -61,5 +74,5 @@ all 9 are the same as in `cameras.yaml`, and the recorder's `gen_config.py` acce
 
 - **cam05:** offline since 24 December, repair expected around 4 January 2027 (date not confirmed). Once Izzatullokh
   confirms that it is back, run `scan` and `compare` again for 10 of 10.
-- **Unlisted camera:** Izzatullokh runs a `--subnet` scan on the gateway to confirm that an unlisted device is found.
+- **`--subnet`:** Izzatullokh runs the scan once more on the gateway with the fixed version.
 - Adding a camera that is not in `cameras.yaml` has been tested with fake cameras only.

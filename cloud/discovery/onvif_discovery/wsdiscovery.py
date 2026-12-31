@@ -59,7 +59,9 @@ def text_long(el, name: str) -> str:
 
 def discover(hosts: list[str], multicast: bool = True, interface: str = "", seconds: float = 4.0,
              port: int = PORT) -> dict[str, dict]:
-    """{address: details} of every ONVIF device that answered. Raises OSError if `interface` is not ours."""
+    """{address: details} of every ONVIF device that answered. Raises OSError if `interface` is not ours.
+
+    `seconds` is the time to wait for answers, half of it after each of the two rounds; sending comes on top."""
     found: dict[str, dict] = {}
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.bind((interface, 0))
@@ -67,8 +69,8 @@ def discover(hosts: list[str], multicast: bool = True, interface: str = "", seco
         if interface:
             sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(interface))
         targets = ([GROUP] if multicast else []) + hosts
-        start = time.monotonic()
-        for wait_until in (seconds / 2, seconds):                            # ask twice: UDP can get lost
+        for _ in range(2):                                                   # ask twice: UDP can get lost
+            sock.settimeout(None)   # not what is left of the last wait: a slow send would then be skipped
             for target in targets:
                 if target in found:
                     continue
@@ -76,7 +78,9 @@ def discover(hosts: list[str], multicast: bool = True, interface: str = "", seco
                     sock.sendto(_PROBE.format(id=uuid.uuid4()).encode(), (target, port))
                 except OSError:
                     pass            # no route to this address: the scan reports it as not answering
-            while (left := start + wait_until - time.monotonic()) > 0:
+            # Wait from the last question on: sending to a whole subnet takes longer than the wait itself.
+            wait_until = time.monotonic() + seconds / 2
+            while (left := wait_until - time.monotonic()) > 0:
                 sock.settimeout(left)
                 try:
                     data, (sender, _) = sock.recvfrom(65535)
