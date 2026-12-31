@@ -4,6 +4,7 @@
 [service]
 watch_dir = "/data/recordings"
 state_db = "/data/state/state.db"
+stream = "sub"                 # "main" or "sub": written into every index record
 scan_interval = 2.0
 workers = 2                    # cameras uploaded at the same time
 upload_limit_mbps = 0          # 0 = no limit

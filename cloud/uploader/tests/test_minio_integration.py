@@ -37,6 +37,7 @@ def real_cfg(tmp_path):
         access_key=USER,
         secret_key=PASSWORD,
         key_prefix=f"it-{uuid.uuid4().hex[:10]}",          # every test gets its own folder
+        stream="sub",
         backoff_initial=1.0, backoff_max=8.0)
     yield cfg
     client = S3Storage(cfg).client                            # clean up what the test stored

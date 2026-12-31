@@ -127,8 +127,10 @@ was done is in [`docs/M20_TEST_REPORT.md`](../docs/M20_TEST_REPORT.md).
 3. `mkdir -p /var/lib/vivo-cloud` if it does not exist, then give it to the container user once:
    `cd /opt/vivo-cloud/Gateway-NVR/cloud/uploader/deploy && docker compose --profile setup run --rm init-data`
    (the `cloud/uploader/deploy` folder of the checkout; this path is the reference gateway)
-4. `docker compose up -d --build`, then `docker compose ps` and `docker compose logs -f uploader`.
-5. In the first minutes you should see `event=detected` and `event=uploaded` lines.
+4. Write the stream name for the index records into `.env` (next to `compose.yaml`; not in Git):
+   `echo "UPLOAD_STREAM=sub" >> .env`. Without it every `docker compose` command here stops with a message.
+5. `docker compose up -d --build`, then `docker compose ps` and `docker compose logs -f uploader`.
+6. In the first minutes you should see `event=detected` and `event=uploaded` lines.
 
 ## Start the main-stream uploader (second instance)
 
@@ -141,6 +143,7 @@ recordings folder, state folder and key prefix.
 | Recordings | `/srv/vivo/recordings/substream` | `/srv/vivo/recordings/main` (`main.env`) |
 | State folder | `/var/lib/vivo-cloud` | `/srv/vivo/cloud-main` (`main.env`) |
 | Key prefix | `S3_KEY_PREFIX` in `/etc/vivo/cloud.env` | `main-dev-gateway-01` (`compose.main.yaml`) |
+| Stream name in the index | `UPLOAD_STREAM=sub` in `.env` | `UPLOAD_STREAM=main` in `main.env` |
 
 ```bash
 cd /opt/vivo-cloud/Gateway-NVR/cloud/uploader/deploy
@@ -164,5 +167,19 @@ place of `up -d`.
 
 ## Updating
 
-Change the image tag (`vivo-cloud-uploader:0.1.0` in `compose.yaml` and `compose.test.yaml`) when the code changes,
+Change the image tag (`vivo-cloud-uploader:0.1.1` in `compose.yaml` and `compose.test.yaml`) when the code changes,
 then `docker compose up -d --build`. Update the base image tag and digest together in `Dockerfile`.
+
+Both uploaders use the same image, so an update is one build and two restarts. Use `up -d`, not `docker restart`: a
+restart keeps the old image and the old settings. Uploads that were interrupted are checked again at the start.
+
+### From 0.1.0 to 0.1.1 (the six new index fields)
+
+1. `.env` needs the line `UPLOAD_STREAM=sub` and `main.env` the line `UPLOAD_STREAM=main`. If one is missing, Compose stops
+   with a message and the running uploader is left alone.
+2. Substream: `docker compose up -d --build`. Look at a new index line; it must have `"stream":"sub"` and the five video
+   values: `docker compose exec -T uploader sh -c 'tail -n 1 "$(ls -t /data/state/index/*.jsonl | head -n 1)"'`
+3. Main stream: the start command above (with `--env-file main.env -p vivo-cloud-main`), then the same look with the same
+   four options. It must have `"stream":"main"`.
+4. To go back: check out the version before it and run the same `up -d` commands. The old version works with the
+   updated state file.

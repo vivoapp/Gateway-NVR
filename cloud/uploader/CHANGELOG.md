@@ -2,6 +2,28 @@
 
 ## Unreleased (M19 and M20 work, built on the technical evaluation uploader)
 
+### 0.1.1: six new fields in the index record (31 December)
+- **Every index record now also has `stream`, `codec`, `width`, `height`, `fps` and `duration_s`** (agreed on 1 December
+  with the main-stream copy). The ten fields from before and `schema` 1 are unchanged. Records already written stay
+  as they are.
+- **`stream`** is `"main"` or `"sub"` and comes from the new required setting `UPLOAD_STREAM` (or `[service] stream`).
+  It is never guessed: without it, or with any other value, the uploader does not start, and Compose stops before it
+  touches the running container. A main-stream uploader that wrote `sub` would stop the recorder's cleanup of
+  `recordings/main`.
+- **The other five** are read from the MP4 header of each file (`mp4info.py`, the same reader as the recorder's), in the
+  same step as the checksums. No new dependency. They are stored in the state file, because the local file may be
+  gone when the record is written. State files of older versions are upgraded at the first start.
+- `fps` is the average frame rate. If a camera changes its picture size inside a recording, `width` and `height` are
+  the first size, because that is what the header keeps.
+- **Older substream records have no `stream`**, and the backend counts such records as main. Whatever sends them must
+  add `"stream":"sub"` (README, "Index record").
+- **A header that cannot be read never stops an upload:** the values are `null` and one warning is logged
+  (`event=video_info_missing`).
+- `tools/m19_acceptance.py` checks the six fields against the local files, and counts older records without them.
+  `tools/fake_recorder.py` writes a real MP4 header.
+- **Update on the gateway:** `UPLOAD_STREAM=sub` in `.env`, `UPLOAD_STREAM=main` in `main.env`, new image for both
+  uploaders; steps in `deploy/README.md`, "Updating".
+
 ### Documentation (7 December)
 - **Test reports of the reference gateway:** `docs/M19_TEST_REPORT.md` and `docs/M20_TEST_REPORT.md`.
 - **M19 check on the gateway:** `deploy/README.md` now has the steps (snapshot, report with `--grace`, `--strict`,

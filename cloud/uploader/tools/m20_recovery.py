@@ -118,6 +118,7 @@ class Rig:
 [service]
 watch_dir = "{self.rec.as_posix()}"
 state_db = "{(self.state / 'state.db').as_posix()}"
+stream = "sub"
 nominal_duration = 60
 scan_interval = 1
 workers = 2
