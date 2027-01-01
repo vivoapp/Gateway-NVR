@@ -167,7 +167,7 @@ place of `up -d`.
 
 ## Updating
 
-Change the image tag (`vivo-cloud-uploader:0.1.1` in `compose.yaml` and `compose.test.yaml`) when the code changes,
+Change the image tag (`vivo-cloud-uploader:0.1.2` in `compose.yaml` and `compose.test.yaml`) when the code changes,
 then `docker compose up -d --build`. Update the base image tag and digest together in `Dockerfile`.
 
 Both uploaders use the same image, so an update is one build and two restarts. Use `up -d`, not `docker restart`: a
@@ -183,3 +183,8 @@ restart keeps the old image and the old settings. Uploads that were interrupted 
    four options. It must have `"stream":"main"`.
 4. To go back: check out the version before it and run the same `up -d` commands. The old version works with the
    updated state file.
+
+### From 0.1.1 to 0.1.2 (less disk reading and memory)
+
+No setting changes. Update the substream, then the main stream, with the same commands as above. The first start reads a
+large state file once to build an index, before the `event=startup` line appears in the log. Going back works the same way.

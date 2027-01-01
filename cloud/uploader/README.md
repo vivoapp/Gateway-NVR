@@ -132,11 +132,11 @@ on the gateway they are in `/etc/vivo/cloud.env` (template: `deploy/cloud.env.ex
 | `stream` | required | `main` or `sub`: which stream this uploader handles, written into every index record. Environment: `UPLOAD_STREAM` |
 | `nominal_duration` | 60 | Seconds; segment end = start + this, only for names without an end time |
 | `scan_interval` | 2 | Seconds between scans |
-| `recent_days` | 2 | Normal scans look at the date folders of the last N UTC days |
+| `recent_days` | 2 | Normal scans look at the date folders of the last N UTC days. Only the names in these folders are kept in memory |
 | `full_scan_interval` | 3600 | A scan of every folder at start-up and then this often (seconds) |
 | `workers` | 2 | Cameras uploaded at the same time; one camera's segments always go in order. `1` = strictly oldest first |
 | `upload_limit_mbps` | 0 | Upload speed limit for all workers together; 0 = no limit |
-| `state_keep_days` | 45 | Uploaded segments older than this are forgotten in the state file (their objects stay in the bucket), so the file and the memory do not grow for ever. Must be longer than the recorder's retention (at most 30 days). 0 = never |
+| `state_keep_days` | 45 | Uploaded segments older than this are forgotten in the state file (their objects stay in the bucket), so the file does not grow for ever. Must be longer than the recorder's retention (at most 30 days). 0 = never |
 | `backoff_initial`, `backoff_max` | 2, 300 | Retry delay doubles from the first to the second value (seconds) |
 | `batch_size` | 50 | Segments taken from the queue at a time |
 | `connect_timeout`, `read_timeout` | 5, 60 | Seconds |
@@ -247,6 +247,7 @@ more tests run against the real MinIO. A real run is saved in `logs/docker-test-
 | `test_acceptance.py` | The M19 checker passes a good run and fails on each kind of damage |
 | `test_gaps.py` | M20 gap report: only "never uploaded and file gone" is a gap; stuck segments are reported separately |
 | `test_step10.py` | Review fixes: index records that cannot be sent, empty key prefix refused, read-only `status`, stuck files, forgetting old state, bounded memory |
+| `test_large_state.py` | 30,000 uploaded segments: no regular search reads them all, only recent names are in memory, a state file of 0.1.1 is upgraded and still works with 0.1.1 |
 | `test_fault_proxy.py` | The M20 test proxy: intact pass-through (also with a strict signature check), cut line, refused credentials, full, errors |
 | `test_m20.py` | Retention and catch-up calculation; a short end-to-end run of the recovery script |
 | `test_minio_integration.py` | Real MinIO: round trip with matching ETag, wrong `Content-MD5` rejected, duplicate and conflict |

@@ -62,6 +62,17 @@ def iter_local_files(cfg: Config):
                 yield Path(root) / name
 
 
+def recent_cutoff(cfg: Config, today: datetime) -> str:
+    """The oldest date folder ("YYYY-MM-DD") that normal scans look at."""
+    return (today - timedelta(days=cfg.recent_days)).strftime("%Y-%m-%d")
+
+
+def in_recent_folder(key: str, cutoff: str) -> bool:
+    """True if this key (".../<camera>/<date>/<name>.mp4") is in a date folder that normal scans look at."""
+    parts = key.rsplit("/", 2)
+    return len(parts) == 3 and parts[1] >= cutoff and _DATE_DIR.match(parts[1]) is not None
+
+
 def iter_recent_files(cfg: Config, today: datetime, dir_state: dict):
     """Relative paths ("<camera>/<date>/<name>.mp4") of finished segments in recent date folders.
 
@@ -75,7 +86,7 @@ def iter_recent_files(cfg: Config, today: datetime, dir_state: dict):
     leave it unchanged), so that folder is listed again on the next scan. The full scan is the
     safety net for anything missed.
     """
-    cutoff = (today - timedelta(days=cfg.recent_days)).strftime("%Y-%m-%d")
+    cutoff = recent_cutoff(cfg, today)
     try:
         cameras = [e for e in os.scandir(cfg.watch_dir) if e.is_dir() and not e.name.startswith(".")]
     except FileNotFoundError:
@@ -114,7 +125,9 @@ class Service:
         self._last_stats = (time.monotonic(), time.process_time())
         self.clock = clock
         self.jitter = jitter
-        self._known: set[str] = set()   # keys already in the state file: skipped by normal scans
+        # Keys already in the state file, so that normal scans can skip them. Only those in the date folders that
+        # normal scans look at: the state file knows all of them, and it alone decides what is uploaded.
+        self._known: set[str] = set()
         self._dir_state: dict[str, int | None] = {}   # date folder -> modification time at last listing
         self._last_full_scan: float | None = None
         self._warned_names: set[str] = set()
@@ -131,17 +144,21 @@ class Service:
         n = self.store.reset_interrupted()
         self._known = set()
         self.prune_old()                      # first: a long-running state file shrinks before it is loaded
-        self._known = self.store.all_keys()
+        cutoff = self._recent_cutoff()
+        self._known = self.store.keys(lambda key: in_recent_folder(key, cutoff))
         self._dir_state = {}
         self._last_full_scan = None            # the first scan after a start looks at everything
         log.info("event=startup recovered_interrupted=%d counts=%s", n, self.store.counts())
 
+    def _recent_cutoff(self) -> str:
+        return recent_cutoff(self.cfg, datetime.fromtimestamp(self.clock(), timezone.utc))
+
     def prune_old(self) -> int:
         """Forget uploaded segments older than `state_keep_days`. Returns how many were forgotten.
 
-        Without this the state file and `_known` grow with every segment ever seen (about 14,400 a day
-        for 10 cameras) until the container runs out of memory. A forgotten segment is in the bucket;
-        if its file ever came back it would be found there ("already_present") and not uploaded again.
+        Without this the state file grows with every segment ever seen (a day of 10 cameras is about 14,400
+        on the substream, more on the main stream, where segments are shorter). A forgotten segment is in the
+        bucket; if its file ever came back it would be found there ("already_present") and not uploaded again.
         """
         days = self.cfg.state_keep_days
         if days <= 0:
@@ -173,8 +190,11 @@ class Service:
             full = (self._last_full_scan is None
                     or now - self._last_full_scan >= self.cfg.full_scan_interval)
         previous_full_scan = self._last_full_scan
+        cutoff = self._recent_cutoff()
         if full:
             self._last_full_scan = now
+            # Days go by: names in folders that normal scans no longer look at leave the memory.
+            self._known = {key for key in self._known if in_recent_folder(key, cutoff)}
             self._dir_state = {}                  # forget old date folders; recent ones are listed once more
             if len(self._warned_names) > 10_000:
                 self._warned_names.clear()        # bounded: a name may be warned about again
@@ -188,14 +208,14 @@ class Service:
         # is rolled back as a unit and the next scan finds the files again.
         try:
             with self.store.bulk():
-                return self._register_all(rels, full, now, added)
+                return self._register_all(rels, full, now, cutoff, added)
         except BaseException:
             self._known.difference_update(added)     # forget what the rolled-back scan did
             self._dir_state = {}
             self._last_full_scan = previous_full_scan
             raise
 
-    def _register_all(self, rels, full: bool, now: float, added: list[str]) -> int:
+    def _register_all(self, rels, full: bool, now: float, cutoff: str, added: list[str]) -> int:
         found = 0
         for rel in rels:
             key = self.cfg.object_key(rel)
@@ -214,7 +234,7 @@ class Service:
                 continue                          # removed by retention between listing and now
             outcome = self.store.register(key, rel, stat.st_size, stat.st_mtime_ns, now,
                                           info.camera_id, info.start_utc, info.end_utc)
-            if key not in self._known:
+            if key not in self._known and in_recent_folder(key, cutoff):
                 self._known.add(key)
                 added.append(key)
             if outcome != "known":
