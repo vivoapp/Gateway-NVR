@@ -11,7 +11,13 @@ rights, opens no port and can write only to `/data/vivo-agent`. sudo is needed t
 | `/opt/vivo-agent` | The program and its Python packages | Replaced: the new image must have it, or step 2 is done again |
 | `/etc/vivo/agent.toml` | Settings, no secrets | The same |
 | `/etc/systemd/system/vivo-agent.service`, `/usr/local/bin/vivo-agent` | The service, and the command for people | The same |
-| User `vivo-agent` | Owner of the key | The same, **with the same UID and GID**, or the agent cannot read its key |
+| User and group `vivo-agent`, both with the id 850 | Owner of the key | In the next factory image. **The id must never change**, or the agent cannot read its key |
+
+The service is in the group `tss` and may open `/dev/tpmrm0`, for a later version that keeps its key in the TPM. This
+version does not use the TPM: the key is a file in `/data/vivo-agent`.
+
+If the data partition cannot be mounted, the service is not started. When it is there again:
+`sudo systemctl start vivo-agent`.
 
 ## Make the file for the gateway (on a PC)
 
@@ -21,11 +27,11 @@ bash cloud/agent/deploy/bundle.sh        # makes vivo-agent-<commit>.tar.gz and 
 
 ## 1. User and folder (once)
 
-Put in the UID and GID that every image will use:
+Done on `vivocontrol-n150-2` on 1 January 2027. On a gateway without them:
 
 ```bash
-sudo groupadd --system --gid GID vivo-agent
-sudo useradd --system --uid UID --gid vivo-agent --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin vivo-agent
+sudo groupadd --system --gid 850 vivo-agent
+sudo useradd --system --uid 850 --gid vivo-agent --no-create-home --home-dir /data/vivo-agent --shell /usr/sbin/nologin vivo-agent
 sudo install -d -o vivo-agent -g vivo-agent -m 700 /data/vivo-agent
 ```
 
@@ -38,7 +44,7 @@ sudo bash vivo-agent-COMMIT/deploy/install.sh
 ```
 
 Good: `installed, the service runs`, then `status: not enrolled` the first time. The script stops before it changes
-anything if the user, the folder or its mode is wrong. An update keeps the key and the settings.
+anything if the user, the group `tss`, the folder or its mode is wrong. An update keeps the key and the settings.
 
 ## 3. Register the gateway (once)
 

@@ -3,13 +3,16 @@
 [Unit]
 Description=Vivo Edge Agent (M21)
 Wants=network-online.target
-# data.mount is here for the order only. Without the data partition the agent says so and is started again.
-After=network-online.target data.mount vivo-health.service
+After=network-online.target vivo-health.service
+# The key is on the data partition. If that cannot be mounted, the service is not started.
+RequiresMountsFor=/data/vivo-agent
 StartLimitIntervalSec=0
 
 [Service]
 User=vivo-agent
 Group=vivo-agent
+# For /dev/tpmrm0
+SupplementaryGroups=tss
 WorkingDirectory=/opt/vivo-agent
 Environment=PYTHONPATH=/opt/vivo-agent/packages PYTHONDONTWRITEBYTECODE=1
 ExecStart=/usr/bin/python3 -m edge_agent run --config /etc/vivo/agent.toml
@@ -30,8 +33,9 @@ ReadWritePaths=-/data/vivo-agent
 UMask=0077
 ProtectHome=yes
 PrivateTmp=yes
-# The TPM milestone needs DeviceAllow= for /dev/tpmrm0 in place of this
-PrivateDevices=yes
+# No device except the TPM and the harmless ones like /dev/null. The agent does not use the TPM yet: its key is a file.
+DevicePolicy=closed
+DeviceAllow=/dev/tpmrm0 rw
 
 NoNewPrivileges=yes
 CapabilityBoundingSet=

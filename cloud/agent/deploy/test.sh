@@ -39,7 +39,10 @@ check "systemd runs" "$(until_true "on 'systemctl is-system-running' | grep -E '
 
 install="bash /bundle/deploy/install.sh"
 check "refused without the user" "$(on "$install" | grep -c 'no user vivo-agent')" 1
-on 'groupadd --system --gid 961 vivo-agent; useradd --system --uid 961 --gid vivo-agent --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin vivo-agent'
+on 'groupadd --system --gid 850 vivo-agent; useradd --system --uid 850 --gid vivo-agent --no-create-home --home-dir /data/vivo-agent --shell /usr/sbin/nologin vivo-agent'
+check "refused without the group of the TPM" "$(on "$install" | grep -c 'no group tss')" 1
+devices() { on 'groupadd -f --system --gid 108 tss; rm -f /dev/tpmrm0 /dev/other; mknod -m 660 /dev/tpmrm0 c 10 229; chgrp tss /dev/tpmrm0; mknod -m 666 /dev/other c 10 237'; }
+devices                                         # a stand-in for the TPM, and a device that is open to every user
 check "refused without the folder" "$(on "$install" | grep -c 'no folder /data/vivo-agent')" 1
 on 'mkdir /data; install -d -m 755 -o vivo-agent -g vivo-agent /data/vivo-agent'
 check "refused when others can open the folder" "$(on "$install" | grep -c 'with mode 700')" 1
@@ -66,6 +69,8 @@ boxed() {                                       # some Python with the user and 
 }
 check "cannot open a port" "$(boxed "import socket; socket.create_server(('127.0.0.1', 9999))" | grep -c '^PermissionError')" 1
 check "cannot change the clock" "$(boxed "import time; time.clock_settime(time.CLOCK_REALTIME, 0)" | grep -c '^PermissionError')" 1
+check "can open the TPM device" "$(boxed "import os; os.close(os.open('/dev/tpmrm0', os.O_RDWR)); print('opened')" | grep -c '^opened')" 1
+check "cannot open another device" "$(boxed "import os; os.open('/dev/other', os.O_RDWR)" | grep -c '^PermissionError')" 1
 check "names and https work" "$(boxed "import urllib.request as u; print('status', u.urlopen('https://pypi.org/simple/pip/', timeout=20).status)" | grep -c '^status 200')" 1
 sandbox="nsenter -t $pid -m setpriv --reuid vivo-agent --regid vivo-agent --clear-groups"
 check "cannot write anywhere else" "$(on "for d in /opt/vivo-agent /etc/vivo /var /data; do $sandbox touch \$d/x 2>/dev/null && echo \$d; done; $sandbox touch /data/vivo-agent/x && rm /data/vivo-agent/x && echo own-folder")" own-folder

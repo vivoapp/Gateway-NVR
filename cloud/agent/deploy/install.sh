@@ -13,6 +13,7 @@ app=/opt/vivo-agent state=/data/vivo-agent config=/etc/vivo/agent.toml
 [[ -d $from/edge_agent && -d $from/packages ]] || die "$from is not an unpacked bundle (deploy/bundle.sh makes one)"
 [[ $(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])') == 3.12 ]] || die "the packages are for Python 3.12"
 id -u vivo-agent >/dev/null 2>&1 || die "there is no user vivo-agent (deploy/README.md, step 1)"
+getent group tss >/dev/null || die "there is no group tss, which may use the TPM; the service cannot start without it"
 [[ -d $state ]] || die "there is no folder $state (deploy/README.md, step 1)"
 [[ $(stat -c '%U:%G %a' "$state") == "vivo-agent:vivo-agent 700" ]] \
   || die "$state must belong to vivo-agent:vivo-agent with mode 700, but it is $(stat -c '%U:%G %a' "$state")"
