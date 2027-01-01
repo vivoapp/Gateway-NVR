@@ -11,7 +11,7 @@ services:
     restart: "no"
 
   create-bucket:
-    image: vivo-cloud-uploader:0.1.1
+    image: vivo-cloud-uploader:0.1.2
     depends_on: [minio]
     env_file: ${TEST_DIR:-.test}/cloud.env
     restart: "no"
@@ -53,7 +53,7 @@ services:
 
   # 10 cameras with the real names, one 1 MB segment per camera per minute.
   simulator:
-    image: vivo-cloud-uploader:0.1.1
+    image: vivo-cloud-uploader:0.1.2
     user: "10001:10001"
     cap_drop: [ALL]
     command: ["python", "tools/fake_recorder.py", "--dir", "/data/recordings", "--cameras", "10",
@@ -67,7 +67,7 @@ services:
   # container (the uploader and the fake recorder are started and killed by the script).
   recovery:
     profiles: [recovery]
-    image: vivo-cloud-uploader:0.1.1
+    image: vivo-cloud-uploader:0.1.2
     user: "10001:10001"
     read_only: true
     tmpfs: [/tmp]
@@ -97,7 +97,7 @@ services:
 
   create-bucket2:
     profiles: [second]
-    image: vivo-cloud-uploader:0.1.1
+    image: vivo-cloud-uploader:0.1.2
     depends_on: [minio2]
     env_file: ${TEST_DIR:-.test}/cloud.env
     environment:
@@ -131,7 +131,7 @@ services:
 
   uploader2:
     profiles: [second]
-    image: vivo-cloud-uploader:0.1.1
+    image: vivo-cloud-uploader:0.1.2
     user: "10001:10001"
     read_only: true
     tmpfs: [/tmp]

@@ -187,7 +187,37 @@ its state file.
 | The 18 M20 recovery tests, `--quick` (upload step changed, so run again) | 18 of 18 passed |
 | Extra time per file | 0.07 to 0.16 ms for the header; the checksums of the same files take 3.3 to 11.3 ms |
 
-## 8. Still to do
+## 8. Large state file (1 January, version 0.1.2)
+
+On the reference gateway the main-stream uploader read about 47 MB/s from the disk all the time and used about 315 MB of
+memory (48 MB in RAM, 267 MB in swap). The earlier tests did not show this: the largest measured run had 171,187 segments,
+the main stream has 1.5 million, and disk reading was not measured.
+
+**Measured on a PC, not yet on the gateway.** State file with 1,510,000 uploaded segments (742 MB) written by 0.1.1, the
+gateway's config file and container limits (1 CPU, 512 MB), MinIO as the storage, 9 simulated cameras with a 1 MB segment
+every 8 s.
+
+| | 0.1.1 | 0.1.2 |
+|---|---|---|
+| Reading, all files together, over 30 s | 221 MB/s | 3.8 MB/s (most of it the new video files) |
+| CPU, share of one core | 24 % | 3 to 4 % |
+| Memory | 308 MB | 81 MB |
+| Hourly search for old segments, none found | 595 MB read | less than 0.1 MB read |
+| Forgetting 2,716 old segments (one hour of the main stream) | 7.7 GB read, 12.6 s | 1.6 MB read, 0.1 s |
+| Start until ready | 6 s | 11 s the first time (makes the index), then 7 s |
+
+"Read" is what the program asks for, including data the PC still had in its memory. So a loop is faster on the PC than on
+the gateway and runs more often, and the MB/s are higher.
+
+- **Update and way back:** 0.1.1, 0.1.2, 0.1.1 and 0.1.2 again on the same state file, while the cameras kept writing. All
+  270 new files are in the bucket once, with one index record each, and size and SHA-256 match. No errors or warnings.
+- **Automated tests:** 196 passed (182 before this change, 14 new), the real-MinIO tests included. They ran in parallel
+  parts. Two tests that measure time (`test_speed_workers.py`) failed while the PC was busy with the other parts and
+  passed three times out of three when run alone.
+- **Proof that the new tests work:** with the code of 0.1.1, 8 of the 14 fail.
+- **The 18 M20 recovery tests, `--quick`:** 18 of 18 passed.
+
+## 9. Still to do
 
 - **24-hour acceptance run on the gateway** with 10 real cameras and Backblaze B2: checks, rate and CPU for the report.
   Needs: B2 endpoint, bucket and site prefix from Simon; `/etc/vivo/cloud.env` filled and readable by the `haris` user;

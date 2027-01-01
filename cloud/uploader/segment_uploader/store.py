@@ -45,6 +45,12 @@ _ADDED_COLUMNS = {"camera_id": "TEXT", "start_utc": "INTEGER", "end_utc": "INTEG
                   "index_sent": "INTEGER NOT NULL DEFAULT 0",
                   "codec": "TEXT", "width": "INTEGER", "height": "INTEGER", "fps": "REAL", "duration_s": "REAL"}
 
+# For the two searches that run again and again on the uploaded rows, which are nearly all rows (1.5 million on
+# the reference gateway): records still to send (every loop) and rows old enough to forget (every hour). Without
+# it SQLite reads the whole table each time. Made after the columns above, because an older file may lack them;
+# the first start of a large state file reads it once for this.
+_DONE_INDEX = "CREATE INDEX IF NOT EXISTS idx_segments_done ON segments (state, index_sent, uploaded_at)"
+
 
 def read_counts(db_path: str | Path) -> dict[str, int]:
     """Segments per state, read without changing the state file (safe while the service is running).
@@ -75,6 +81,7 @@ class Store:
         for column, kind in _ADDED_COLUMNS.items():
             if column not in have:
                 self._db.execute(f"ALTER TABLE segments ADD COLUMN {column} {kind}")
+        self._db.execute(_DONE_INDEX)
         self._db.commit()
 
     def close(self) -> None:
@@ -110,9 +117,10 @@ class Store:
         with self._lock:
             return self._db.execute("SELECT * FROM segments WHERE key=?", (key,)).fetchone()
 
-    def all_keys(self) -> set[str]:
+    def keys(self, wanted) -> set[str]:
+        """The keys for which `wanted(key)` is true. Read one by one: the others never fill the memory."""
         with self._lock:
-            return {r["key"] for r in self._db.execute("SELECT key FROM segments")}
+            return {r["key"] for r in self._db.execute("SELECT key FROM segments") if wanted(r["key"])}
 
     def register(self, key: str, rel_path: str, size: int, mtime_ns: int, now: float,
                  camera_id: str | None = None, start_utc: int | None = None,
@@ -194,7 +202,7 @@ class Store:
         """
         with self._lock:
             keys = [r["key"] for r in self._db.execute(
-                "SELECT key FROM segments WHERE state=? AND index_sent!=0 AND uploaded_at<? LIMIT ?",
+                "SELECT key FROM segments WHERE state=? AND index_sent IN (1, 2) AND uploaded_at<? LIMIT ?",
                 (UPLOADED, uploaded_before, limit))]
         return self._forget(keys, uploaded_before)
 
@@ -204,7 +212,8 @@ class Store:
         for i in range(0, len(keys), 500):
             chunk = keys[i:i + 500]
             marks = ",".join("?" * len(chunk))
-            finished = "state=? AND index_sent!=0 AND uploaded_at<?"
+            # "+state": look the rows up by key. Without the plus SQLite goes through every uploaded row instead.
+            finished = "+state=? AND index_sent!=0 AND uploaded_at<?"
             with self._lock, self._db:           # check and delete in one step, one transaction
                 still = [r["key"] for r in self._db.execute(
                     f"SELECT key FROM segments WHERE key IN ({marks}) AND {finished}",

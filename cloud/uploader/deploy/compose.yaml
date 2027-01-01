@@ -12,7 +12,7 @@ services:
     build:
       context: ..
       target: runtime
-    image: vivo-cloud-uploader:0.1.1
+    image: vivo-cloud-uploader:0.1.2
     user: "10001:10001"
     read_only: true                      # the container's own files cannot be changed
     tmpfs: [/tmp]
@@ -41,7 +41,7 @@ services:
   # Run once, before the first start: gives the data folder to user 10001.
   init-data:
     profiles: [setup]
-    image: vivo-cloud-uploader:0.1.1
+    image: vivo-cloud-uploader:0.1.2
     user: "0:0"                          # root inside the container; in rootless Docker that is still only `haris`
     entrypoint: ["chown", "-R", "10001:10001", "/data/state"]
     cap_drop: [ALL]

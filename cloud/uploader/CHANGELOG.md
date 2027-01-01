@@ -2,6 +2,19 @@
 
 ## Unreleased (M19 and M20 work, built on the technical evaluation uploader)
 
+### 0.1.2: less disk reading and memory with a large state file (1 January)
+Found by the recorder team on the reference gateway: the main-stream uploader read about 47 MB/s from the disk all the
+time. Its state file had 1.5 million segments. Nothing was lost; it only got slower and bigger every day.
+- **Records still to send:** this search, run in every loop, read every uploaded segment. It now uses a new index in the
+  state file (`idx_segments_done`), made at the first start.
+- **Forgetting segments older than `state_keep_days`:** the hourly search read every uploaded segment, and the removal
+  read them again for every 500 segments. Both now read only the segments they need.
+- **Names in memory:** only those in the date folders that normal scans look at (`recent_days`), not all of the last
+  45 days. The state file still knows every segment and alone decides what is uploaded.
+- No setting, index record or upload rule is changed. 0.1.1 still works with the updated state file.
+- New tests with 30,000 segments (`tests/test_large_state.py`) fail if a regular search reads all segments again.
+  Results: `TEST_REPORT.md`, section 8.
+
 ### 0.1.1: six new fields in the index record (31 December)
 - **Every index record now also has `stream`, `codec`, `width`, `height`, `fps` and `duration_s`** (agreed on 1 December
   with the main-stream copy). The ten fields from before and `schema` 1 are unchanged. Records already written stay
