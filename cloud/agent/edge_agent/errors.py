@@ -55,5 +55,9 @@ class Refused(AgentError):
     """The key is revoked or the gateway is disabled. The key is kept; it may be allowed again."""
 
 
+class KeyChanged(AgentError):
+    """This gateway has a newer key than the one that opened the connection: connect again with it."""
+
+
 class ConnectionLost(AgentError):
     """The connection could not be opened or has ended. A new ticket and a new try are fine."""

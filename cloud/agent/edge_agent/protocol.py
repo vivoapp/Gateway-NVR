@@ -41,10 +41,12 @@ CLOCK_SKEW = "clock_skew"                       # 401, with server_time
 SERVER_TIME = "server_time"                     # inside "error", as text: ISO 8601, UTC
 UNKNOWN_KEY = "unknown_key"                     # 401: this key is not enrolled. Not one of the 403 answers below
 REPLAYED = "replayed"                           # 401
-KEY_REVOKED = "key_revoked"                     # 403
-KEY_RETIRING = "key_retiring"                   # 403
+KEY_REVOKED = "key_revoked"                     # 403: also a key that a rotation or a new enrollment has replaced
+KEY_RETIRING = "key_retiring"                   # 403, to a rotation: the old key was replaced by an earlier rotation
 GATEWAY_DISABLED = "gateway_disabled"           # 403
 TICKET_INVALID = "ticket_invalid"               # Action Cable disconnect, with reconnect: true
+GATEWAY_KEY_REVOKED = "gateway_key_revoked"     # the same with reconnect: false, as the answer to a health message:
+                                                # the key that got this connection's ticket has ended
 CLOCK_WINDOW = 60                               # seconds, either way
 NONCE_MEMORY = 300
 TICKET_LIFETIME = 60

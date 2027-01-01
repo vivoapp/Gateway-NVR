@@ -108,7 +108,7 @@ def test_reboots_during_rotation(mock, registered, run, gateway):
         process.wait()
     run()
     connected(mock, registered, len(mock.issued) + 1)
-    assert gateway().signer().kid != first and set(mock.keys) == {gateway().signer().kid}
+    assert gateway().signer().kid != first and mock.working_keys() == {gateway().signer().kid}
 
 
 def test_clean_refusal(mock, registered, run, gateway):

@@ -281,19 +281,114 @@ def test_health_service_down(mock, registered, start, caplog):
     wait_until(lambda: mock.gateways[registered].health)
 
 
-def test_rotation_while_connected(mock, registered, start, gateway):
-    old = gateway().signer().kid
+# ---- the key changes while the connection is up ----------------------------------------------------------
+@pytest.fixture
+def old_key_is_due(mock, start):
+    """A connected agent with the real 10 minutes after a refusal. Call the result: its key is too old now."""
     clock = [0]
-    agent = start(clock=lambda: time.time() + clock[0], days=90)
-    agent.wait_for(CONNECTED)
     mock.clock = lambda: time.time() + clock[0]
-    clock[0] = 91 * 86400
+    agent = start(clock=mock.clock, days=90, timing={"slow_initial": 600, "slow_max": 3600})
+    agent.agent.tickets.identity.clock = mock.clock             # or every new key would be 91 days old too
+
+    def due():
+        agent.wait_for(CONNECTED)
+        clock[0] = 91 * 86400
+        return agent
+    return due
+
+
+def test_rotation_while_connected(mock, registered, gateway, old_key_is_due, caplog):
+    """Vivo Control closes the old key's connection at its next health message, and for good. So connect again first."""
+    old = gateway().signer().kid
+    agent = old_key_is_due()
     wait_until(lambda: gateway().signer().kid != old)
-    assert len(mock.cable_requests) == 1                        # the connection stayed open
-    assert set(mock.keys) == {gateway().signer().kid}
-    mock.disconnect(registered, "server_restart", reconnect=True)
-    wait_until(lambda: len(mock.cable_requests) == 2)
+    new, reports = gateway().signer().kid, mock.gateways[registered].health
+    wait_until(lambda: len(mock.cable_requests) == 2, 5)
+    agent.wait_for(CONNECTED, 5)
+    seen = len(reports)
+    wait_until(lambda: len(reports) > seen + 3, 5)
+    assert len(mock.cable_requests) == 2 and mock.working_keys() == {new}
+    assert "revoked" not in caplog.text and "connection_lost" not in caplog.text
+
+
+def test_rotation_with_a_lost_answer_while_connected(mock, registered, gateway, old_key_is_due, caplog, monkeypatch):
+    """Vivo Control made the first ticket for the new key, so the old one has ended, but the gateway does not know it."""
+    real, lost = mock._ticket, []
+
+    def answer_lost(body):
+        answer = real(body)
+        if not lost and len(mock.working_keys() - {old}) == 1:
+            from tools.mock_server import Problem
+            lost.append(mock.clock())
+            raise Problem(503, "unavailable")
+        return answer
+    old = gateway().signer().kid
+    agent = old_key_is_due()
+    monkeypatch.setattr(mock, "_ticket", answer_lost)
+    wait_until(lambda: lost and len(mock.cable_requests) == 2, 5)
+    agent.wait_for(CONNECTED, 5)
+    assert "gateway_key_revoked" in caplog.text and "revoked_or_refused" not in caplog.text
+    assert mock.working_keys() == {gateway().signer().kid} != {old}
+
+
+def test_rotation_with_a_full_disk_while_connected(mock, registered, gateway, old_key_is_due, caplog, monkeypatch):
+    """The new key works but cannot be noted as the one in use. The connection must come back with it all the same."""
+    from edge_agent.errors import StateError
+    from edge_agent.identity import Identity
+
+    def full(*_a):
+        raise StateError("No space left on device")
+    old = gateway().signer().kid
+    agent = old_key_is_due()
+    monkeypatch.setattr(Identity, "activate_pending", full)
+    wait_until(lambda: len(mock.cable_requests) == 2, 5)
+    agent.wait_for(CONNECTED, 5)
+    assert gateway().signer().kid == old and mock.working_keys() == {gateway().read().pending_key}
+    assert "revoked_or_refused" not in caplog.text
+    monkeypatch.undo()
+    wait_until(lambda: gateway().signer().kid != old, 5)        # the disk has space again
+
+
+def test_new_key_lost_while_connected(mock, registered, gateway, old_key_is_due, caplog, state_dir, monkeypatch):
+    """The status says what to do while the old key still works."""
+    from tools.mock_server import Problem
+    real = mock._rotate
+
+    def accepted_but_lost(body):
+        real(body)                                              # the second time this is key_retiring
+        (state_dir / f"key-{gateway().read().pending_key}.pem").unlink()
+        raise Problem(503, "unavailable")
+    monkeypatch.setattr(mock, "_rotate", accepted_but_lost)
+    agent = old_key_is_due()
+    wait_until(lambda: "Register this gateway again" in agent.status()["detail"], 5)
+    assert "event=new_key_lost" in caplog.text
+    assert agent.status()["state"] == CONNECTED and len(mock.cable_requests) == 1
+
+
+def test_revoked_at_a_health_message(mock, registered, start, caplog):
+    """The same answer as after a rotation, but there is no newer key: one quick try, then the slow ones."""
+    agent = start(timing={"slow_initial": 600, "slow_max": 3600})
     agent.wait_for(CONNECTED)
+    for key in mock.keys.values():
+        key.revoked = True
+    assert agent.wait_for(REVOKED)["detail"] == "key_revoked (HTTP 403)"
+    assert "gateway_key_revoked" in caplog.text and "retry_in_s=600" in caplog.text
+    time.sleep(1)
+    assert [r[1] for r in mock.requests].count(403) == 1 and len(mock.cable_requests) == 1
+
+
+@enroll_while_running
+def test_registered_again_while_connected(mock, registered, start, gateway, caplog):
+    """A new enrollment ends the old key too."""
+    from edge_agent.__main__ import enroll
+    agent = start(timing={"slow_initial": 600, "slow_max": 3600})
+    agent.wait_for(CONNECTED)
+    enroll(agent.cfg, True, lambda: mock.new_code(registered)[1])
+    reports = mock.gateways[registered].health
+    wait_until(lambda: len(mock.cable_requests) == 2, 5)
+    seen = len(reports)
+    wait_until(lambda: len(reports) > seen + 3, 5)
+    assert mock.working_keys() == {gateway().signer().kid} and "revoked_or_refused" not in caplog.text
 
 
 # ---- the waiting times -------------------------------------------------------------------------------------

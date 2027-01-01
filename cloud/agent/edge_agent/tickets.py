@@ -10,6 +10,10 @@ The order of a rotation, so that a power cut at any point leaves a key that work
 
 After a restart between 1 and 4 nobody knows whether step 2 arrived. So the new key is tried first: if it
 gets a ticket, go on with step 4; if Vivo Control does not know it, do step 2 again with the same key.
+
+On the side of Vivo Control, the old key is "retiring" from step 2 until step 3, or for 24 hours at most. It still
+gets tickets, but cannot begin another rotation. So a new key that is lost after step 2 cannot be replaced from here:
+this gateway needs a new enrollment code within those 24 hours.
 """
 from __future__ import annotations
 
@@ -37,6 +41,7 @@ class Tickets:
         self.clock = clock
         self.monotonic = monotonic
         self._rotate_not_before = 0.0
+        self.problem = ""                       # for the status: what a person has to do although the connection works
 
     def get(self) -> str:
         """A new ticket for the next connection."""
@@ -45,6 +50,8 @@ class Tickets:
             ticket = self._change_key(record.gateway_id, begun_before=True)
             if ticket:
                 return ticket
+        else:
+            self.problem = ""                   # for example registered again after a new key was lost
         signer = self.identity.signer()         # raises when there is no key; never makes one
         ticket = self.api.ticket(signer, self.identity.read().gateway_id)
         self._delete_old_keys()
@@ -65,7 +72,8 @@ class Tickets:
         return self.identity.read().gateway_id
 
     def rotate_if_due(self) -> None:
-        """Called while the connection is up. It stays open: the ticket only proves that the new key works."""
+        """Called while the connection is up. After a change of the key the agent has to connect again: the ticket
+        with the new key ends the old one."""
         if self.monotonic() < self._rotate_not_before:
             return
         record = self.identity.read()
@@ -102,15 +110,19 @@ class Tickets:
             self._later(self.timing.rotate_retry, e)
             return None
         except ApiError as e:
-            # When a rotation gets key_retiring is not described. The old key may still get tickets: ask for one.
             if e.code in REFUSED - {p.KEY_RETIRING}:
                 raise
+            if e.code == p.KEY_RETIRING and not self.problem:   # Vivo Control has a new key that is not on this disk
+                self.problem = ("the new key of a rotation is lost and the old one ends within 24 hours. "
+                                "Register this gateway again")
+                log.error("event=new_key_lost detail=%r", self.problem)
             self._later(self.timing.rotate_refused_retry, e)
             return None
         return self._finish(new, gateway_id)
 
     def _finish(self, new: Signer, gateway_id: str) -> str:
         ticket = self.api.ticket(new, gateway_id)
+        self.problem = ""
         try:
             self.identity.activate_pending(new.kid, gateway_id)
         except StateError as e:

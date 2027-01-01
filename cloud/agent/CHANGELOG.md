@@ -23,3 +23,9 @@
   to a rotation no longer stops the tickets with the old key. Tested against the mock server only.
 - `deploy/`: the systemd service, an install script, one file with everything for a gateway, and a test under a real
   systemd in a container. Not installed on a gateway yet.
+- After a rotation, or a new enrollment while the service runs, the agent connects again at once with the new key. Before,
+  it stayed on the old key's connection, which Vivo Control closes at the next health report (`gateway_key_revoked`), and
+  then waited 10 minutes. The mock server now treats replaced keys as the Rails side described on 1 January.
+- A new key that is lost in the middle of a rotation: the log and `status` say that the gateway has to be registered again.
+- Service: group `tss` and access to `/dev/tpmrm0` for the later TPM key, no other device; not started without the data
+  partition. User and group id 850.

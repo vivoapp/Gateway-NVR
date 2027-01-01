@@ -353,7 +353,7 @@ def due(mock, gateway):
 
 
 def kids(mock):
-    return set(mock.keys)
+    return mock.working_keys()
 
 
 def test_rotation(mock, gateway, registered, due, state_dir):
@@ -412,20 +412,45 @@ def test_old_key_works_while_rotation_does_not(mock, gateway, registered, due):
     assert len(mock.faults[p.ROTATE_PATH]) == 4                 # not tried again at once
 
 
-def test_key_retiring_as_the_answer_to_a_rotation(mock, gateway, registered, due, monkeypatch):
-    """The old key still works, so the gateway must stay connected with it and not wait like a revoked one."""
-    from tools.mock_server import Problem
+def lose_new_key(mock, gateway, due, state_dir, path):
+    """A rotation stops in the middle, and then the file of the new key is gone."""
+    mock.faults[path] = ["lost request"]
+    due().rotate_if_due()
+    lost = gateway().read().pending_key
+    (state_dir / f"key-{lost}.pem").unlink()
+    return lost
 
-    def retiring(_body):
-        raise Problem(403, "key_retiring")
-    monkeypatch.setattr(mock, "_rotate", retiring)
-    old, tickets = gateway().signer().kid, due()
-    tickets.rotate_if_due()
-    for _ in range(2):
-        assert tickets.get() in mock.tickets
-    assert [r[0] for r in mock.requests].count(p.ROTATE_PATH) == 1                          # not tried again at once
-    assert due(90).get() in mock.tickets                        # after a restart: the rotation is refused again
-    assert [r[0] for r in mock.requests].count(p.ROTATE_PATH) == 2 and gateway().signer().kid == old
+
+def test_new_key_lost_before_vivo_control_knew_it(mock, gateway, registered, due, state_dir):
+    lost = lose_new_key(mock, gateway, due, state_dir, p.ROTATE_PATH)
+    tickets = due(90)
+    assert tickets.get() in mock.tickets and tickets.problem == ""
+    assert gateway().signer().kid != lost and kids(mock) == {gateway().signer().kid}
+
+
+def test_new_key_lost_after_vivo_control_knew_it(mock, gateway, registered, due, state_dir, caplog):
+    """The old key cannot begin another rotation (key_retiring), but it gets tickets for the rest of the 24 hours. The
+    gateway stays connected with it, and says that it has to be registered again."""
+    old = gateway().signer().kid
+    lose_new_key(mock, gateway, due, state_dir, p.TICKET_PATH)
+    rotations = [r[0] for r in mock.requests].count(p.ROTATE_PATH)
+    for restart in 1, 2:
+        tickets = due(90)
+        for _ in range(3):
+            assert tickets.get() in mock.tickets
+        assert mock.requests[-1][1] == 200 and (p.ROTATE_PATH, 403, "key_retiring") in mock.requests
+        assert [r[0] for r in mock.requests].count(p.ROTATE_PATH) == rotations + restart    # not again at once
+        assert "Register this gateway again" in tickets.problem and gateway().signer().kid == old
+        assert caplog.text.count("event=new_key_lost") == restart
+    now = mock.clock()
+    mock.clock = lambda: now + 24 * 3600 + 5
+    assert refused(Tickets(gateway(), Api(mock.url, clock=mock.clock), 90).get) == (403, "key_revoked")
+    assert gateway().signer().kid == old
+    key = gateway().prepare_key(register_again=True)            # a person, with a new code
+    Api(mock.url).enroll(registered, mock.new_code(registered)[1], key.public_pem)
+    gateway().activate_pending(key.kid, registered)
+    tickets.api.clock = tickets.clock = mock.clock
+    assert tickets.get() in mock.tickets and tickets.problem == "" and kids(mock) == {key.kid}
 
 
 def test_revoked_during_a_rotation(mock, gateway, registered, due):
@@ -446,18 +471,9 @@ def test_old_key_ends_after_24_hours(mock, gateway, registered, due):
     now = mock.clock()
     mock.clock = lambda: now + 24 * 3600 + 5
     late = Api(mock.url, clock=mock.clock)
-    assert refused(late.ticket, old, registered) == (401, "unknown_key")
+    assert refused(late.ticket, old, registered) == (403, "key_revoked")
     assert Tickets(gateway(), late, 90).get() in mock.tickets   # the new key works, even a day later
     assert gateway().signer().kid != old.kid
-
-
-def test_lost_new_key_in_the_middle_of_a_rotation(mock, gateway, registered, due, state_dir):
-    mock.faults[p.TICKET_PATH] = ["lost request"]
-    due().rotate_if_due()
-    lost = gateway().read().pending_key
-    (state_dir / f"key-{lost}.pem").unlink()
-    assert due(90).get() in mock.tickets
-    assert gateway().signer().kid not in (lost, None) and kids(mock) == {gateway().signer().kid}
 
 
 def test_full_disk_in_a_rotation_does_not_stop_the_tickets(mock, gateway, registered, due, monkeypatch):

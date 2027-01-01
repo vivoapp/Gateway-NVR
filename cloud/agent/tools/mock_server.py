@@ -45,8 +45,8 @@ class Problem(Exception):
 class Key:
     pem: str
     gateway_id: str
-    revoked: bool = False
-    expires: float | None = None                # the old key after a rotation
+    revoked: bool = False                       # by an admin, who can take it back
+    ends: float | None = None                   # the old key after a rotation: "retiring" until then, revoked after it
     replaces: str | None = None                 # a rotated key that has not had a ticket yet
 
 
@@ -79,7 +79,7 @@ class MockBackend:
         self.codes: dict[str, tuple[str, float]] = {}
         self.gateways: dict[str, Gateway] = {}
         self.keys: dict[str, Key] = {}
-        self.tickets: dict[str, tuple[str, float]] = {}
+        self.tickets: dict[str, tuple[str, float, str | None]] = {}         # ticket -> (gateway id, until, kid)
         self.nonces: dict[tuple[str, str], float] = {}          # (kid, nonce): each works once per key
         self.simple_tokens: dict[str, str] = {}                 # test_token: token -> gateway id, used again and again
         self.issued: list[str] = []             # every ticket, so a test can look for them where they must not be
@@ -119,6 +119,12 @@ class MockBackend:
         for ws in list(self.gateways[gateway_id].sockets):
             asyncio.run_coroutine_threadsafe(send(ws), self.loop).result(5)
 
+    def ended(self, key: Key) -> bool:
+        return key.revoked or (key.ends is not None and self.clock() >= key.ends)
+
+    def working_keys(self) -> set[str]:
+        return {kid for kid, key in self.keys.items() if not self.ended(key)}
+
     def online(self, gateway_id: str) -> bool:
         """Heard from in the last 90 seconds."""
         health = self.gateways[gateway_id].health
@@ -134,7 +140,9 @@ class MockBackend:
         if gateway_id is None or gateway_id != fields[p.ENROLL_GATEWAY_ID] or self.clock() > expires:
             raise Problem(401, "invalid_code")
         kid, pem = spki(fields.get(p.ENROLL_PUBLIC_KEY))
-        self.keys = {k: v for k, v in self.keys.items() if v.gateway_id != gateway_id}      # one registration each
+        for key in self.keys.values():          # one registration each: the keys before are revoked for good
+            if key.gateway_id == gateway_id:
+                key.ends = self.clock()
         self.keys[kid] = Key(pem, gateway_id)
         return {p.ENROLL_KEY_ID: kid}
 
@@ -150,7 +158,7 @@ class MockBackend:
         now, key = self.clock(), None
         if pem is None:
             key = self.keys.get(kid)
-            if key is None or (key.expires is not None and now > key.expires):
+            if key is None:
                 raise Problem(401, p.UNKNOWN_KEY)
         elif spki(pem)[0] != kid:
             raise Problem(401, "invalid_signature")
@@ -164,7 +172,7 @@ class MockBackend:
                 or len(base64.urlsafe_b64decode(claims["nonce"] + "==")) != p.NONCE_BYTES \
                 or (key and claims["iss"] != key.gateway_id):
             raise Problem(401, "invalid_claims")
-        if key and key.revoked:
+        if key and self.ended(key):
             raise Problem(403, p.KEY_REVOKED)
         if key and not self.gateways[key.gateway_id].enabled:
             raise Problem(403, p.GATEWAY_DISABLED)
@@ -184,11 +192,11 @@ class MockBackend:
         self._use_nonce(kid, claims["nonce"])
         key = self.keys[kid]
         if key.replaces:                        # the first ticket with the new key ends the old one
-            self.keys.pop(key.replaces, None)
+            self.keys[key.replaces].ends = self.clock()
             key.replaces = None
         ticket = "vgt_" + secrets.token_urlsafe(32)
         self.issued.append(ticket)
-        self.tickets[ticket] = (key.gateway_id, self.clock() + p.TICKET_LIFETIME)
+        self.tickets[ticket] = (key.gateway_id, self.clock() + p.TICKET_LIFETIME, kid)
         return {p.TICKET_FIELD: ticket, p.TICKET_EXPIRES: int(self.clock()) + p.TICKET_LIFETIME}
 
     def _rotate(self, body: bytes) -> dict:
@@ -203,10 +211,10 @@ class MockBackend:
         self._use_nonce(old_kid, claims["nonce"])
         self._use_nonce(new_kid, claims["nonce"])
         old = self.keys[old_kid]
-        self.keys = {k: v for k, v in self.keys.items() if v.replaces != old_kid}           # an earlier try
+        if old.ends is not None:                # it was replaced before: tickets yes, another rotation no
+            raise Problem(403, p.KEY_RETIRING)
         self.keys[new_kid] = Key(pem, old.gateway_id, replaces=old_kid)
-        if old.expires is None:
-            old.expires = self.clock() + p.OLD_KEY_LIFETIME
+        old.ends = self.clock() + p.OLD_KEY_LIFETIME
         return {}
 
     async def _post(self, request: Request):
@@ -235,7 +243,7 @@ class MockBackend:
         self.cable_requests.append(dict(ws.headers))
         await ws.accept(subprotocol=p.CABLE_SUBPROTOCOL)
         token = ws.query_params.get("token")
-        gateway_id, expires = self.tickets.pop(token, (None, 0))                            # works once
+        gateway_id, expires, kid = self.tickets.pop(token, (None, 0, None))                 # works once
         if token in self.simple_tokens:
             gateway_id, expires = self.simple_tokens[token], self.clock() + 1
         if gateway_id is None or self.clock() > expires:
@@ -266,6 +274,11 @@ class MockBackend:
                         continue
                     # Like Action Cable: the action picks the method. An action the channel lacks does nothing.
                     if data.get(p.ACTION) == "health":
+                        if kid and kid not in self.working_keys():      # looked at with a health message only
+                            await ws.send_json({"type": "disconnect", "reason": p.GATEWAY_KEY_REVOKED,
+                                                "reconnect": False})
+                            await ws.close()
+                            return
                         gateway.health.append((self.clock(), data["health"]))
                     else:
                         gateway.unknown_actions.append(data.get(p.ACTION))
@@ -346,7 +359,7 @@ Commands: code, revoke, reinstate, disable, enable, drop, state, quit""", flush=
             actions[command]()
         gateway = mock.gateways[gateway_id]
         print(f"connected={bool(gateway.sockets)} online={mock.online(gateway_id)} health_reports={len(gateway.health)} "
-              f"keys={[k for k, v in mock.keys.items() if v.gateway_id == gateway_id]}", flush=True)
+              f"keys={sorted(mock.working_keys())}", flush=True)
     mock.stop()
     return 0
 

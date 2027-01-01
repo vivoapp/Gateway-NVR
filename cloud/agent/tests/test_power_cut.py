@@ -101,7 +101,7 @@ def test_rotation_cut_before_every_line(tmp_path, mock):
         assert mock.tickets[ticket][0] == f"cut-{line}"
         record = gateway.read()
         assert record.pending_key is None and FileKeyStore(folder).ids() == {record.active_key}
-        assert [k for k, v in mock.keys.items() if v.gateway_id == f"cut-{line}"] == [record.active_key]
+        assert [k for k in mock.working_keys() if mock.keys[k].gateway_id == f"cut-{line}"] == [record.active_key]
         return seen
 
     folder, old = enrolled("full")

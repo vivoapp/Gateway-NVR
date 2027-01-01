@@ -1,6 +1,6 @@
 # M21 Edge Agent: test report
 
-29 December 2026 (updated 31 December 2026) · Haris H · **PC tests: pass. Real gateway against the develop server:
+29 December 2026 (updated 1 January 2027) · Haris H · **PC tests: pass. Real gateway against the develop server:
 enrollment, tickets, connection, reconnect and refusal pass. Key rotation: tested against our mock server only.**
 
 ## Summary
@@ -10,16 +10,18 @@ enrollment, tickets, connection, reconnect and refusal pass. Key rotation: teste
   health reports.
 - **29 December, connection:** with a simple test token the agent sent a health report every 30 seconds, reconnected about
   1 second after a drop, and stopped fast retries when its token was cancelled. Yosef confirmed the server side.
-- **PC, mock server:** 235 of 235 automated tests pass on Linux. On Windows 226 pass and 9 are skipped, because
+- **PC, mock server:** 240 of 240 automated tests pass on Linux. On Windows 230 pass and 10 are skipped, because
   they need Linux file permissions, or replace a file while it is being read, which Windows refuses.
-- **Next:** key rotation against the develop server. Since 31 December our request has the form that Yosef described on
-  30 December. It is tested against the mock server only.
+- **Next:** key rotation against the develop server, for which Yosef proposed 3 January 2027. Until then it is tested against
+  the mock server only.
+- **Found on 1 January, before that test:** the agent would have been offline for 10 minutes after every rotation. Fixed,
+  see "Key rotation" below.
 - **Still to do on a gateway:** internet cuts, reboots, a wrong clock, an update with a rollback (see "Still open").
 
 | System | Python | Result |
 |---|---|---|
-| Windows 10 | 3.13.7 | 226 pass, 9 skipped |
-| Linux, x86_64 (Docker container on the PC, normal user) | 3.12.16 | 235 of 235 pass, none skipped |
+| Windows 10 | 3.13.7 | 230 pass, 10 skipped |
+| Linux, x86_64 (Docker container on the PC, normal user) | 3.12.16 | 240 of 240 pass, none skipped |
 
 ## Written scope
 
@@ -89,6 +91,19 @@ None of these answers has been triggered on develop. The agent's handling is tes
 Yosef described `server_time` and `unknown_key` on 31 December. Until then the agent expected `server_time` as a number: a
 wrong clock would have been reported, but with the difference "unknown".
 
+## Key rotation: what changed on 1 January 2027
+
+Yosef answered our three questions about the rotation. The mock server now follows these answers.
+
+| Yosef's answer | What the agent did before | Now |
+|---|---|---|
+| The open connection stays, but is closed at the next health report once the new key has had its first ticket (`gateway_key_revoked`, reconnect off) | Stayed on the old connection, was closed, took that for a refusal and waited 10 minutes. Shown by a test with the version of 31 December | Connects again at once with the new key. The same after a new enrollment while the service runs |
+| A rotation signed by a key that was replaced before gets `key_retiring` | Kept the old key and tried again after an hour | The same, and the log and `status` say that the new key is lost |
+| A lost new key needs a new enrollment code; the old key gets tickets for up to 24 hours | Nothing told a person about it | `status`: register this gateway again within 24 hours |
+
+Also tested against the mock server: the answer with the first new ticket is lost, the disk is full in the middle of the
+change, and a key that is really revoked (one quick try, then 10 minutes).
+
 ## Gateway run with the simple token, 29 December 2026
 
 Run by Haris on the main gateway (`vivocontrol-n150`, 192.168.30.200) as the normal user `haris`: no sudo, nothing
@@ -124,12 +139,13 @@ offline, with `camera_offline` and `recording_gap`; Vivo Control opened its own 
 - The log does not show whether that last answer had `reconnect: false`: once refused, the agent stays on slow checks
   whatever the reason is.
 
-## The service, in a container on the PC, 31 December 2026
+## The service, in a container on the PC, 31 December 2026, again on 1 January 2027
 
 `deploy/test.sh` installs the agent like on a gateway, under a real systemd (Ubuntu 24.04, Python 3.12.3), against the mock
-server. 31 of 31 checks pass:
+server. 34 of 34 checks pass, with the settings that Mohamed asked for on 1 January (user id 850, group `tss`):
 
-- The installation refuses to start without the user or the folder, or when others can open the folder.
+- The installation refuses to start without the user, the group or the folder, or when others can open the folder.
+- Can open `/dev/tpmrm0` (a stand-in, the container has no TPM) and no other device.
 - Runs as `vivo-agent` with no rights, no open port, and can write to its own folder only.
 - Connects by itself after an enrollment, a crash, 3 reboots and 2 power cuts of the container, an update, and going back
   to the version before. The key stays the same.
@@ -145,22 +161,22 @@ This is not a real gateway: no real disk, no Mender, and not Vivo Control.
 - On the gateway the agent was started by hand. The systemd service is tested in a container only (below), so a start after
   a reboot of a real gateway is not tested.
 - The power-cut test proves the order of the steps, not that a given disk keeps what was flushed.
-- For the rotation, the mock server follows Yosef's description. The real server has not seen our request yet.
+- For the rotation, the mock server follows Yosef's descriptions. The real server has not seen our request yet.
+- No test used a TPM. This version keeps its key in a file.
 
 ## Answered by the Rails side
 
 - **The recorder's health service is down:** the agent stays connected and sends no health report. Yosef confirmed that
   this is intended. After 90 seconds without a report, Vivo Control shows the gateway as offline and its cameras as unknown.
+- **The old key after a rotation:** see "Key rotation" above.
 
 ## Still open
 
-- **Key rotation:** test it against develop.
-- **Yosef, about the rotation:** when does a gateway get `key_retiring`? If Vivo Control has the new key but the gateway
-  lost it, can the old key start another rotation? Does the open connection stay open?
+- **Key rotation:** test it against develop, on `vivocontrol-n150`.
 - **The error answers** listed above, against develop.
-- **Mohamed:** the fixed user id for `vivo-agent` and the mode of `/data/vivo-agent`. After that: the service on
-  `vivocontrol-n150-2` (`deploy/README.md`), later on `vivocontrol-n150`, and moving the key of `vivocontrol-n150` out of
-  the home folder, or registering it again.
+- **The service on a gateway:** Mohamed made the user (id 850) and the folder on `vivocontrol-n150-2` and will install it
+  there (`deploy/README.md`). Later on `vivocontrol-n150`, and moving the key of `vivocontrol-n150` out of the home folder,
+  or registering it again.
 - **On a gateway:** 5 internet cuts, 5 reboots, no listening port, the wrong clock, a Mender update with a rollback, a
   long run.
 - Remove the option for the simple test token.

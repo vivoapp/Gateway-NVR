@@ -13,7 +13,8 @@ from . import protocol as p
 from .api import Api, reason
 from .cable import Cable
 from .config import Config
-from .errors import AgentError, ApiError, ConfigError, ConnectionLost, KeyMissing, Refused, StateError, Unreachable
+from .errors import (AgentError, ApiError, ConfigError, ConnectionLost, KeyChanged, KeyMissing, Refused, StateError,
+                     Unreachable)
 from .simple_token import SimpleToken
 from .state import STATUS_FILE, write_atomic
 from .tickets import REFUSED, Tickets
@@ -67,6 +68,7 @@ class Agent:
         self.slow = Backoff(timing.slow_initial, timing.slow_max, 0, random_)
         self.refused = False                    # stays set until a connection works again
         self.up_since: float | None = None
+        self.key = None                         # the key in use when this connection was opened
         self._health_ok = True
         self._status = {"state": "", "detail": ""}
         self._status_written = 0.0
@@ -122,12 +124,14 @@ class Agent:
         self.up_since = self.monotonic()
         self.refused = False
         self.slow.reset()
-        self.report(CONNECTED)
+        self.report(CONNECTED, self.tickets.problem)
         log.info("event=connected channel=%s", self.cfg.channel)
 
     def _tick(self) -> None:
-        self.report(CONNECTED)
         self.tickets.rotate_if_due()
+        self.report(CONNECTED, self.tickets.problem)
+        if self.tickets.in_use() not in (None, self.key):       # by a rotation, or a new enrollment in another process
+            raise KeyChanged("the key has changed")             # the old key's connection ends at its next health report
 
     def _not_ready(self) -> str | None:
         status = self.tickets.status()
@@ -138,12 +142,17 @@ class Agent:
         self.report(status.state, status.detail)
         return status.state
 
-    def _failed(self, e: AgentError) -> float:
-        """Log and report why there is no connection. Returns how long to wait."""
+    def _down(self) -> bool:
+        """There is no connection any more. Was there one?"""
         was_up = self.up_since is not None
         if was_up and self.monotonic() - self.up_since >= self.timing.stable_after:
             self.fast.reset()
         self.up_since = None
+        return was_up
+
+    def _failed(self, e: AgentError) -> float:
+        """Log and report why there is no connection. Returns how long to wait."""
+        was_up = self._down()
         if isinstance(e, Refused) or (isinstance(e, ApiError) and e.code in REFUSED):
             self.refused = True
         unknown = isinstance(e, ApiError) and e.code == p.UNKNOWN_KEY
@@ -181,9 +190,14 @@ class Agent:
             if not self.refused and self._status["state"] not in (OFFLINE, CLOCK_WRONG, KEY_UNKNOWN):
                 self.report(CONNECTING)
             try:
-                self.cable.run(self.tickets.get(), stop, self._up, self._tick, self._health_message)
+                ticket = self.tickets.get()
+                self.key = self.tickets.in_use()
+                self.cable.run(ticket, stop, self._up, self._tick, self._health_message)
             except KeyMissing:
                 continue                        # seen again, and reported, at the top
+            except KeyChanged:
+                self._down()
+                log.info("event=key_changed (connecting again with the new key)")
             except (ApiError, Unreachable, ConnectionLost, Refused) as e:
                 self._wait(self._failed(e), stop)
         self.report(STOPPED)

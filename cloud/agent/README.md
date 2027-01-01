@@ -16,14 +16,21 @@ Results: [`docs/M21_TEST_REPORT.md`](docs/M21_TEST_REPORT.md).
 | Key store and signing | Self-test passes on the real gateway; Vivo Control accepts our key id and signatures |
 | Key rotation | Sends the request that the Rails side described on 30 December 2026. Tested on a PC against the mock server only, **not against Vivo Control yet** |
 | Internet cuts, reboots, wrong clock, update and rollback | Simulated on a PC. Still to do on a gateway |
-| systemd service | Written and tested on a PC, under a real systemd in a container ([`deploy/`](deploy/README.md)). Not on a gateway yet; waits for the fixed user id |
+| systemd service | Written and tested on a PC, under a real systemd in a container ([`deploy/`](deploy/README.md)). Not on a gateway yet; `vivocontrol-n150-2` is prepared for it |
 | Index delivery, video relay, TPM key | Not part of this |
 
 **Key rotation.** The request has `algorithm`, `public_key` (the new key), `old_jws` and `new_jws`: one message with the
-purpose `rotate`, signed once with each key. The new key is not in the signed message. Keep `rotation_days` at 90 until
-the first rotation against the develop server is agreed with the Rails side: a key is replaced that long after it came
-into use. Not described yet: when a gateway gets `key_retiring`, and what happens to a new key that Vivo Control has but
-the gateway has lost.
+purpose `rotate`, signed once with each key. The new key is not in the signed message. Keep `rotation_days` at 90 outside
+the first test against the develop server: a key is replaced that long after it came into use.
+
+What Vivo Control does with the old key (described by the Rails side on 1 January 2027):
+
+- After a rotation the old key is "retiring" until the first ticket with the new key, or for 24 hours at most. It still
+  gets tickets, but another rotation with it gets `key_retiring`. After that, everything it signs gets `key_revoked`.
+- The open connection is not closed at once. The key is checked with every health report: once the old key has ended, its
+  connection is closed with `gateway_key_revoked`. So the agent connects again with the new key right after a rotation.
+- If the new key is lost after Vivo Control accepted it, the gateway needs a new enrollment code. An enrollment revokes
+  the keys before it.
 
 **Settings from the Rails side.** The channel is `Watch::GatewayChannel` and the health report goes to its action
 `health`. Both are in `config.toml`. Action Cable picks the channel's method by the `action` field, so another kind of
@@ -71,9 +78,11 @@ which this agent does not call.
 | No internet, server down, connection closed, no ping for 9 s | New ticket and new try after 1, 2, 4 ... 60 s, plus up to 20% |
 | Connected for 60 s or longer before that | The waiting starts at 1 s again |
 | `ticket_invalid` | The same: get a new ticket |
-| `reconnect: false`, `key_revoked`, `key_retiring`, `gateway_disabled` | Logs "revoked or refused", keeps the key, tries again after 10, 20, 40, 60 minutes, or at once after a new enrollment |
+| Its own key has changed, by a rotation or a new enrollment | Connects again at once with the new key |
+| `gateway_key_revoked` on the connection: its key has ended | One quick try, because there may be a newer key. Without one, the answer is `key_revoked` (next line) |
+| `reconnect: false` for another reason, `key_revoked`, `key_retiring`, `gateway_disabled` | Logs "revoked or refused", keeps the key, tries again after 10, 20, 40, 60 minutes, or at once after a new enrollment |
 | `unknown_key`: Vivo Control does not have this key | Status "key unknown", keeps the key, normal waiting times up to 60 s. An admin has to register the gateway again (`enroll --register-again`) |
-| `key_retiring` as the answer to a rotation | Keeps the old key and asks for its next ticket with it. Tries the rotation again after an hour |
+| `key_retiring` as the answer to a rotation: the new key is lost | Stays connected with the old key. Logs `new_key_lost`, and `status` says that an admin has to register the gateway again (`enroll --register-again`) within 24 hours |
 | `clock_skew` | Logs the difference, status "clock wrong". Never changes the clock |
 | Key missing, not enrolled | Reports it and looks again every 30 s, so a new enrollment is picked up without a restart |
 | The recorder's health service does not answer | Stays connected and sends no health report until it is back. After 90 s Vivo Control shows the gateway as offline and its cameras as unknown. This is intended (confirmed by the Rails side) |
@@ -151,9 +160,8 @@ code. `vivocontrol-n150` is enrolled this way since 30 December 2026.
 
 A systemd service as its own user (`vivo-agent`, no login, no sudo), not a container: the key folder needs one fixed
 owner across updates, and the TPM is reached through a group of the host. How to install it:
-[`deploy/README.md`](deploy/README.md). `/data/vivo-agent` is agreed with Mohamed; it has to be made by hand until the
-factory image has it. Still open: the fixed numeric user id, which must be the same in every image, and the folder's
-mode (the agent insists on 700).
+[`deploy/README.md`](deploy/README.md). Agreed with Mohamed: user and group `vivo-agent` with the id 850 in every image,
+and `/data/vivo-agent` with mode 700. Both exist on `vivocontrol-n150-2`, and the next factory image will have them.
 
 ## Tests
 

@@ -23,6 +23,7 @@ _TOKEN = re.compile(r"[!-~]{1,4096}")
 
 class SimpleToken:
     """Takes the place of `Tickets` in the agent."""
+    problem = ""
 
     def __init__(self, file: Path, gateway_id: str):
         self.file = Path(file)

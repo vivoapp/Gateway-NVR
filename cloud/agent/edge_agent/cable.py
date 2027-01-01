@@ -88,7 +88,9 @@ class Cable:
                 raise ConnectionLost(f"the channel {self.channel} was refused")
             elif kind == "disconnect":
                 why = str(message.get("reason"))[:60]
-                if message.get("reconnect") is False:
+                # A key that has ended is not a refusal of this gateway: it may have a newer key. If it has none, the
+                # next ticket request gets key_revoked, and that is tried slowly.
+                if message.get("reconnect") is False and why != p.GATEWAY_KEY_REVOKED:
                     raise Refused(f"disconnected by Vivo Control: {why!r}")
                 raise ConnectionLost(f"disconnected by Vivo Control: {why!r}")
             if next_health is None:
