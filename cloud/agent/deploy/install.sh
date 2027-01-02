@@ -2,12 +2,13 @@
 # Installs or updates the Edge Agent service, from the unpacked bundle: sudo bash deploy/install.sh
 #
 # It does not make the user or the key folder (deploy/README.md, step 1), never touches what is in the key folder,
-# and keeps an existing /etc/vivo/agent.toml. The version before stays in /opt/vivo-agent.old.
+# and keeps an existing /etc/vivo-agent/agent.toml. The version before stays in /opt/vivo-agent.old.
+# /etc/vivo holds the gateway's shared settings (mode 750): the agent has no part in it, and nothing here may touch it.
 set -euo pipefail
 die() { echo "error: $*. Nothing was changed." >&2; exit 1; }
 
 from=$(cd "$(dirname "$0")/.." && pwd)
-app=/opt/vivo-agent state=/data/vivo-agent config=/etc/vivo/agent.toml
+app=/opt/vivo-agent state=/data/vivo-agent config=/etc/vivo-agent/agent.toml
 
 [[ $EUID == 0 ]] || die "run this with sudo"
 [[ -d $from/edge_agent && -d $from/packages ]] || die "$from is not an unpacked bundle (deploy/bundle.sh makes one)"
@@ -32,7 +33,7 @@ if [[ -d $app ]]; then
   mv "$app" "$app.old"
 fi
 mv "$app.new" "$app"
-install -d -m 755 /etc/vivo
+[[ -d ${config%/*} ]] || install -d -m 755 "${config%/*}"
 [[ -f $config ]] || install -m 644 "$from/config.example.toml" "$config"
 install -m 755 "$from/deploy/vivo-agent" /usr/local/bin/vivo-agent
 install -m 644 "$from/deploy/vivo-agent.service" /etc/systemd/system/vivo-agent.service

@@ -29,3 +29,6 @@
 - A new key that is lost in the middle of a rotation: the log and `status` say that the gateway has to be registered again.
 - Service: group `tss` and access to `/dev/tpmrm0` for the later TPM key, no other device; not started without the data
   partition. User and group id 850.
+- The service reads its settings from its own folder, `/etc/vivo-agent`. Before, the install script put them in the shared
+  `/etc/vivo` and opened that folder to every user (mode 755 in place of 750). It does not touch `/etc/vivo` any more, and
+  the test compares owner and mode of everything that was there before. Found by Mohamed before any installation.

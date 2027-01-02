@@ -139,12 +139,15 @@ offline, with `camera_offline` and `recording_gap`; Vivo Control opened its own 
 - The log does not show whether that last answer had `reconnect: false`: once refused, the agent stays on slow checks
   whatever the reason is.
 
-## The service, in a container on the PC, 31 December 2026, again on 1 January 2027
+## The service, in a container on the PC, 31 December 2026, again on 1 and 2 January 2027
 
 `deploy/test.sh` installs the agent like on a gateway, under a real systemd (Ubuntu 24.04, Python 3.12.3), against the mock
-server. 34 of 34 checks pass, with the settings that Mohamed asked for on 1 January (user id 850, group `tss`):
+server. 38 of 38 checks pass, with the settings that Mohamed asked for on 1 January (user id 850, group `tss`) and the
+agent's own settings folder, `/etc/vivo-agent`, since 2 January:
 
 - The installation refuses to start without the user, the group or the folder, or when others can open the folder.
+- The installation does not change owner or mode of anything that was there before. The shared folder `/etc/vivo` stays at
+  mode 750, also after an update, and the agent cannot read it. With the old mistake put back, this check fails.
 - Can open `/dev/tpmrm0` (a stand-in, the container has no TPM) and no other device.
 - Runs as `vivo-agent` with no rights, no open port, and can write to its own folder only.
 - Connects by itself after an enrollment, a crash, 3 reboots and 2 power cuts of the container, an update, and going back
@@ -163,6 +166,9 @@ This is not a real gateway: no real disk, no Mender, and not Vivo Control.
 - The power-cut test proves the order of the steps, not that a given disk keeps what was flushed.
 - For the rotation, the mock server follows Yosef's descriptions. The real server has not seen our request yet.
 - No test used a TPM. This version keeps its key in a file.
+- On 2 January one test of the simple test token failed on Linux, and again in 1 of 40 repeats: when Vivo Control closes the
+  connection at the moment a health report is sent, the agent misses the reason and tries once more at once. With a real
+  key the next ticket request then gives the reason. The agent code was not changed since the 240 of 240 above.
 
 ## Answered by the Rails side
 

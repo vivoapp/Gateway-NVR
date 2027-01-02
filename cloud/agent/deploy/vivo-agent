@@ -5,4 +5,4 @@
 [ "$1" != run ] || { echo "the service does that: systemctl start vivo-agent" >&2; exit 1; }
 cd /opt/vivo-agent || exit 1
 exec runuser -u vivo-agent -- env PYTHONPATH=/opt/vivo-agent/packages PYTHONDONTWRITEBYTECODE=1 \
-    /usr/bin/python3 -m edge_agent "$@" --config /etc/vivo/agent.toml
+    /usr/bin/python3 -m edge_agent "$@" --config /etc/vivo-agent/agent.toml

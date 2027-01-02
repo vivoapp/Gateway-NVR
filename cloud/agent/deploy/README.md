@@ -9,9 +9,11 @@ rights, opens no port and can write only to `/data/vivo-agent`. sudo is needed t
 |---|---|---|
 | `/data/vivo-agent` | The gateway's key and identity | Stays. Never delete or copy it |
 | `/opt/vivo-agent` | The program and its Python packages | Replaced: the new image must have it, or step 2 is done again |
-| `/etc/vivo/agent.toml` | Settings, no secrets | The same |
+| `/etc/vivo-agent/agent.toml` | Settings, no secrets | The same |
 | `/etc/systemd/system/vivo-agent.service`, `/usr/local/bin/vivo-agent` | The service, and the command for people | The same |
 | User and group `vivo-agent`, both with the id 850 | Owner of the key | In the next factory image. **The id must never change**, or the agent cannot read its key |
+
+The shared folder `/etc/vivo` (mode 750) is not used and not changed: the agent cannot read it, and does not need to.
 
 The service is in the group `tss` and may open `/dev/tpmrm0`, for a later version that keeps its key in the TPM. This
 version does not use the TPM: the key is a file in `/data/vivo-agent`.

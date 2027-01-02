@@ -16,6 +16,8 @@ on() { docker exec $gw bash -c "$1" 2>&1; }
 until_true() { for _ in $(seq 60); do if eval "$1" >/dev/null 2>&1; then echo yes; return; fi; sleep 0.5; done; echo no; }
 server() { docker exec $mock bash -c 'n=$(wc -l < /tmp/out); echo state >> /tmp/in; for _ in $(seq 50); do sleep 0.1; [ $(wc -l < /tmp/out) -gt $n ] && break; done; tail -n 1 /tmp/out'; }
 connected() { [[ $(server) == *connected=True* ]]; }
+# Owner and mode of everything that an installation could change by mistake
+snapshot() { on "find /etc /opt /usr /data /var -path /var/tmp -prune -o -printf '%p %U:%G %m\n'; cksum /etc/vivo/*" | LC_ALL=C sort; }
 active() { [[ $(on 'systemctl is-active vivo-agent') == active ]]; }
 
 docker build -q -t $image -f - . >/dev/null <<'D'
@@ -46,9 +48,14 @@ devices                                         # a stand-in for the TPM, and a 
 check "refused without the folder" "$(on "$install" | grep -c 'no folder /data/vivo-agent')" 1
 on 'mkdir /data; install -d -m 755 -o vivo-agent -g vivo-agent /data/vivo-agent'
 check "refused when others can open the folder" "$(on "$install" | grep -c 'with mode 700')" 1
-check "nothing installed so far" "$(on 'ls -d /opt/vivo-agent* /etc/vivo /etc/systemd/system/vivo-agent.service 2>/dev/null | wc -l')" 0
-on 'chmod 700 /data/vivo-agent; mkdir /etc/vivo; sed "s|https://develop.vivocontrol.com|http://127.0.0.1:8099|; s|^url = \"http://127.0.0.1:9101/health\"|url = \"http://127.0.0.1:8099/fake-health\"|" /bundle/config.example.toml > /etc/vivo/agent.toml'
+check "nothing installed so far" "$(on 'ls -d /opt/vivo-agent* /etc/vivo-agent /etc/systemd/system/vivo-agent.service 2>/dev/null | wc -l')" 0
+# The shared folder as the factory image has it, with made-up content
+on 'chmod 700 /data/vivo-agent; mkdir -m 750 /etc/vivo; echo SITE=test > /etc/vivo/site.env; echo FAKE=1 > /etc/vivo/secrets.env; chmod 600 /etc/vivo/secrets.env'
+before=$(snapshot)
 on "$install"
+check "changes nothing that was there before" "$(LC_ALL=C comm -23 <(echo "$before") <(snapshot))" ""
+check "its settings are in its own folder" "$(on 'stat -c "%U:%G %a" /etc/vivo-agent /etc/vivo-agent/agent.toml' | tr '\n' ' ')" "root:root 755 root:root 644 "
+on 'sed -i "s|https://develop.vivocontrol.com|http://127.0.0.1:8099|; s|^url = \"http://127.0.0.1:9101/health\"|url = \"http://127.0.0.1:8099/fake-health\"|" /etc/vivo-agent/agent.toml; systemctl restart vivo-agent'
 check "the service file has no mistake" "$(on 'systemd-analyze verify vivo-agent.service' | grep -c vivo-agent || true)" 0
 check "installed and not enrolled" "$(on 'vivo-agent status' | grep -c '^status: *not enrolled')" 1
 check "self-test" "$(on 'vivo-agent self-test' | tail -n 1)" "RESULT: PASS"
@@ -73,7 +80,8 @@ check "can open the TPM device" "$(boxed "import os; os.close(os.open('/dev/tpmr
 check "cannot open another device" "$(boxed "import os; os.open('/dev/other', os.O_RDWR)" | grep -c '^PermissionError')" 1
 check "names and https work" "$(boxed "import urllib.request as u; print('status', u.urlopen('https://pypi.org/simple/pip/', timeout=20).status)" | grep -c '^status 200')" 1
 sandbox="nsenter -t $pid -m setpriv --reuid vivo-agent --regid vivo-agent --clear-groups"
-check "cannot write anywhere else" "$(on "for d in /opt/vivo-agent /etc/vivo /var /data; do $sandbox touch \$d/x 2>/dev/null && echo \$d; done; $sandbox touch /data/vivo-agent/x && rm /data/vivo-agent/x && echo own-folder")" own-folder
+check "cannot write anywhere else" "$(on "for d in /opt/vivo-agent /etc/vivo-agent /etc/vivo /var /data; do $sandbox touch \$d/x 2>/dev/null && echo \$d; done; $sandbox touch /data/vivo-agent/x && rm /data/vivo-agent/x && echo own-folder")" own-folder
+check "cannot read the shared settings" "$(on "$sandbox cat /etc/vivo/site.env" | grep -o 'Permission denied')" "Permission denied"
 
 on "kill -9 $pid"
 check "started again after a crash" "$(until_true "[[ \$(on 'systemctl show -p MainPID --value vivo-agent') != @(0|$pid) ]] && connected")" yes
@@ -85,8 +93,9 @@ on 'mv /data/vivo-agent /data/away; systemctl restart vivo-agent; sleep 1'
 check "folder missing: says so, does not make it" "$(on 'journalctl -u vivo-agent -n 20 -o cat | grep -c "does not exist. The agent does not create it"; ls /data' | tr '\n' ' ')" "1 away "
 on 'mv /data/away /data/vivo-agent'
 check "folder back: connected by itself" "$(until_true "active && connected")" yes
-on "echo '# my note' >> /etc/vivo/agent.toml; $install" >/dev/null
-check "update keeps the settings and the version before" "$(on 'grep -c "my note" /etc/vivo/agent.toml; ls -d /opt/vivo-agent.old' | tr '\n' ' ')" "1 /opt/vivo-agent.old "
+on "echo '# my note' >> /etc/vivo-agent/agent.toml; $install" >/dev/null
+check "update keeps the settings and the version before" "$(on 'grep -c "my note" /etc/vivo-agent/agent.toml; ls -d /opt/vivo-agent.old' | tr '\n' ' ')" "1 /opt/vivo-agent.old "
+check "the shared folder is still as it was" "$(on 'stat -c "%U:%G %a" /etc/vivo /etc/vivo/site.env /etc/vivo/secrets.env' | tr '\n' ' ')" "root:root 750 root:root 644 root:root 600 "
 check "connected after the update" "$(until_true connected)" yes
 on 'mv /opt/vivo-agent /opt/vivo-agent.bad && mv /opt/vivo-agent.old /opt/vivo-agent; systemctl restart vivo-agent'
 check "connected after going back to the version before" "$(until_true "active && connected")" yes

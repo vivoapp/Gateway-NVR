@@ -15,7 +15,7 @@ Group=vivo-agent
 SupplementaryGroups=tss
 WorkingDirectory=/opt/vivo-agent
 Environment=PYTHONPATH=/opt/vivo-agent/packages PYTHONDONTWRITEBYTECODE=1
-ExecStart=/usr/bin/python3 -m edge_agent run --config /etc/vivo/agent.toml
+ExecStart=/usr/bin/python3 -m edge_agent run --config /etc/vivo-agent/agent.toml
 SyslogIdentifier=vivo-agent
 Restart=always
 RestartSec=15
