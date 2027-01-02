@@ -1,23 +1,25 @@
 # Test report: M19 archive upload queue and M20 interrupted upload and recovery
 
-> **Superseded for the gateway results** by [`docs/M19_TEST_REPORT.md`](docs/M19_TEST_REPORT.md) and
-> [`docs/M20_TEST_REPORT.md`](docs/M20_TEST_REPORT.md) (December 2026). This file keeps the PC results of October;
-> where it says the gateway run is not done, the two reports above show that it is.
+> **Gateway results of M19 and M20:** [`docs/M19_TEST_REPORT.md`](docs/M19_TEST_REPORT.md) and
+> [`docs/M20_TEST_REPORT.md`](docs/M20_TEST_REPORT.md) (December 2026). Where this file has a PC value for the same
+> thing, the gateway value in those reports counts.
 
-Status on 29 October 2026. Everything below was run on a PC (Docker Desktop, MinIO as the storage, 10 simulated
-cameras). **Not yet run: the 24-hour acceptance run on the real gateway with Backblaze B2.** That run needs the B2
-bucket and the filled `/etc/vivo/cloud.env`; see "Still to do" at the end.
+Sections 2 to 6 were run on a PC in October and November 2026 (Docker Desktop, MinIO as the storage, 10 simulated
+cameras). Sections 7 and 8 cover the versions 0.1.1 and 0.1.2, on a PC and on the gateway.
+
+**The 24-hour acceptance run on the real gateway with Backblaze B2 is done:** 26 to 27 November 2026, 10 cameras,
+14,400 files (29.82 GB), no restart of the uploader. The final check on 5 December passed 7 of 7 checks over 214.9 hours.
 
 ## 1. What each acceptance item is based on
 
 | Acceptance item (scope document) | Evidence | State |
 |---|---|---|
-| M19: every segment exactly once, checksums match (24 h, 10 cameras) | `tools/m19_acceptance.py` run on a PC (section 3); 18 recovery tests (section 4) | PC: done. **Gateway 24 h run: to do** |
-| M19: every segment has an index record | Same checker, "every uploaded segment has a correct index record" | PC: done |
-| M19: second S3 store by configuration only | `./test.sh second` / `second-check` (section 3) | Done with a second MinIO. Real B2 as the second store: to do |
+| M19: every segment exactly once, checksums match (24 h, 10 cameras) | `tools/m19_acceptance.py` run on a PC (section 3) and on the gateway (M19 report, sections 4 and 5); 18 recovery tests (section 4) | Done, on a PC and on the gateway |
+| M19: every segment has an index record | Same checker, "every uploaded segment has a correct index record"; M19 report, section 5 | Done, on a PC and on the gateway |
+| M19: second S3 store by configuration only | `./test.sh second` / `second-check` (section 3) | Done with a second MinIO. The gateway uses the real Backblaze B2 since 26 November |
 | M19: never deletes local files | Recordings are mounted read-only in the container; the checker proves every local file unchanged; no delete setting exists | Done |
 | M19: configurable speed limit | `upload_limit_mbps`; test `test_speed_workers.py` (limit applied once, rate measured) | Done |
-| M19: measured upload rate and CPU at 10 cameras | Section 3 (PC numbers). The real numbers come from the gateway run | PC: done. **Gateway: to do** |
+| M19: measured upload rate and CPU at 10 cameras | Section 3 (PC numbers); M19 report, section 6 (gateway numbers) | Done. Gateway, 24-hour run: 2.76 Mbit/s and 2.3 % of one core on average, memory at most 76 MB |
 | M20: checksum check after each upload | Every upload is read back (size, ETag = MD5, SHA-256 in metadata); `test_integrity.py`, `test_minio_integration.py` | Done |
 | M20: gap report | `python -m segment_uploader gaps`; `test_gaps.py`; "gap report" check after each of the 18 tests | Done |
 | M20: scripted tests: 5 cuts, 5 reboots, 5 uploader kills, 3 storage errors | `tools/m20_recovery.py`; section 4: **18 of 18 passed** | Done (on a PC) |
@@ -218,13 +220,65 @@ its state file.
 
 ## 8. Large state file (1 January, version 0.1.2)
 
-On the reference gateway the main-stream uploader read about 47 MB/s from the disk all the time and used about 315 MB of
-memory (48 MB in RAM, 267 MB in swap). The earlier tests did not show this: the largest measured run had 171,187 segments,
-the main stream has 1.5 million, and disk reading was not measured.
+With 0.1.1 the main-stream uploader on the reference gateway read about 47 MB/s from the disk all the time and used about
+315 MB of memory (48 MB in RAM, 267 MB in swap). The earlier tests did not show this: the largest measured run had 171,187
+segments, the main stream has 1.5 million, and disk reading was not measured.
 
-**Measured on a PC, not yet on the gateway.** State file with 1,510,000 uploaded segments (742 MB) written by 0.1.1, the
-gateway's config file and container limits (1 CPU, 512 MB), MinIO as the storage, 9 simulated cameras with a 1 MB segment
-every 8 s.
+Version 0.1.2 was tested on a PC first and is **live on the reference gateway `vivocontrol-n150` for both uploaders since
+1 January 2027** (substream 09:28 UTC, main stream 09:37 UTC).
+
+### On the gateway, with real cameras
+
+Measured with the same command in each container: just before the update, in the first 15 minutes after it, and on
+2 January at 03:42 UTC:
+
+| | 0.1.1 | 0.1.2 | 0.1.2 after 18 hours |
+|---|---|---|---|
+| Main stream: reading from the disk, over 20 s | 46.3 MB/s | 0.0 MB/s | 0.0 MB/s |
+| Main stream: memory (RAM and swap) | 308 MB | 95 MB | 109 MB |
+| Substream: reading from the disk, over 20 s | 0.0 MB/s | 0.0 MB/s | 0.0 MB/s |
+| Substream: memory (RAM and swap) | 144 MB | 67 MB | 67 MB |
+
+A second measurement of the main stream over 65 s gave 0.00 MB/s from the disk and 2.38 MB/s in total. The uploader still
+reads every new video file, but the gateway has it in memory at that moment, so the disk is not used.
+
+The memory follows the number of file names in the newest three date folders (`recent_days = 2`), no longer all segments.
+
+Checks after the update, the last five rows over the 18 hours until 2 January, 03:42 UTC:
+
+| Check | Substream | Main stream |
+|---|---|---|
+| Uploaded segments known at the start | 550,007 | 1,538,364 |
+| Cameras with new records | 9 of 9 that record | 9 of 9 that record |
+| Records with an empty value, in 3 minutes | 0 of 27 | 0 of 134 |
+| Starts of the uploader | 1, the update | 1, the update |
+| Uploaded files in the log | 9,881 | 58,743 |
+| Errors in the log | none | none |
+| Uploads that failed and were tried again (warnings) | 13 | 38 |
+| Files waiting longer than 10 minutes, at the end | 0 | 0 |
+
+Causes of the 51 failed tries:
+
+| Cause | Substream | Main stream |
+|---|---|---|
+| Temporary Backblaze server error (`InternalError`, `ServiceUnavailable`, 503) | 6 | 27 |
+| Connection closed before an answer | 1 | 7 |
+| No answer in time (read timeout) | 6 | 4 |
+
+- **Nothing was lost:** all 51 files were uploaded at the second try, with one index record each.
+- **More often than in November:** about 1 in 760 substream files and 1 in 1,550 main files, against 3 of 14,400 in the
+  24-hour run. The failures are spread over the whole time, without a long outage. Version 0.1.2 did not change how files
+  are sent or tried again.
+- **Recorder's cleanup:** again no upload name in `recordings/main` was older than 10 minutes.
+- **Comparison by the recorder team:** 0.1.1 and 0.1.2 on another computer with 1.5 million rows each gave the same
+  uploads, index records and rows, also after going back to 0.1.1 and forward again.
+- **Not checked for this version:** the complete M19 checker on the gateway, and the full 45-minute run of the recovery
+  tests (only `--quick`, see below).
+
+### On a PC
+
+State file with 1,510,000 uploaded segments (742 MB) written by 0.1.1, the gateway's config file and container limits
+(1 CPU, 512 MB), MinIO as the storage, 9 simulated cameras with a 1 MB segment every 8 s.
 
 | | 0.1.1 | 0.1.2 |
 |---|---|---|
@@ -248,9 +302,6 @@ the gateway and runs more often, and the MB/s are higher.
 
 ## 9. Still to do
 
-- **24-hour acceptance run on the gateway** with 10 real cameras and Backblaze B2: checks, rate and CPU for the report.
-  Needs: B2 endpoint, bucket and site prefix from Simon; `/etc/vivo/cloud.env` filled and readable by the `haris` user;
-  recorder files readable by "other" (rootless Docker).
 - **Vivo's agreed outage length and upload speed** (this report assumes 2 days; the table shows other speeds). With
   them the catch-up time and the retention days are fixed.
 - **Index delivery:** how the index records reach Vivo's backend is not decided; the default file sink writes
